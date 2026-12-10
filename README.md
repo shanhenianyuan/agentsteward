@@ -1083,4 +1083,18 @@ New regression tests cover plain local variable exclusion, local function block 
 
 ## License
 
-© 2026 shanhenianyuan. License TBD — see repository settings.
+**AgentSteward License (MIT + Attribution & Commercial Terms)** — see the full
+text in [`LICENSE`](LICENSE).
+
+- **Personal / non-commercial use**: free.
+- **Attribution**: any use of this code (personal or commercial) must state
+  that the code originates from the **AgentSteward** project
+  (https://github.com/shanhenianyuan/agentsteward) and retain the copyright
+  notice.
+- **Logo**: commercial products incorporating this Software must retain and
+  display the AgentSteward logo.
+- **Commercial threshold**: commercial deployments serving **more than 1,000
+  people** must first obtain written commercial authorization from the
+  project owner.
+
+© 2026 shanhenianyuan.

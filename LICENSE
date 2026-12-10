@@ -1,0 +1,57 @@
+AgentSteward License (MIT + Attribution & Commercial Terms)
+
+Copyright (c) 2026 shanhenianyuan
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+---
+
+ADDITIONAL TERMS (these terms supplement and bind the MIT license above)
+
+1. Attribution requirement.
+   Any use, reproduction, distribution, sublicense or incorporation of this
+   Software or portions of it (including, but not limited to, source code
+   reuse, libraries, plugins, derived works and modified copies) MUST:
+   a) visibly state that the code originates from the AgentSteward project
+      (https://github.com/shanhenianyuan/agentsteward), and
+   b) keep this notice and the above copyright attribution in the source
+      code and in any end-user documentation, "About" dialog, or equivalent
+      interface where third-party software attributions are shown.
+   This applies to both personal (non-commercial) and commercial use alike.
+
+2. Logo requirement.
+   Any distribution, deployment or end-user-facing product that includes or
+   is derived from this Software in a commercial context must retain and
+   display the AgentSteward logo (where provided) in its interface, splash
+   screen, footer or equivalent location, without altering its appearance.
+
+3. Commercial use threshold.
+   Personal and non-commercial use is free.
+   Commercial use (use in a business, organization or revenue-generating
+   activity) is permitted under the terms above; however, if the commercial
+   deployment serves a user/headcount of more than 1,000 people (counting
+   employees, contractors, or end users, whichever is greater), the user
+   MUST first obtain a written commercial authorization from the AgentSteward
+   project owner before such use. Contact: the repository's issue tracker at
+   https://github.com/shanhenianyuan/agentsteward.
+
+4. Interpretation.
+   In case of conflict, these Additional Terms take precedence over the MIT
+   license text above. Failure to comply with the Additional Terms revokes
+   the license granted under the MIT terms for the non-compliant use.
