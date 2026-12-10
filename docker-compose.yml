@@ -1,0 +1,28 @@
+services:
+  agentsteward:
+    build: .
+    container_name: agentsteward
+    ports:
+      - "127.0.0.1:4174:4174"
+    environment:
+      NODE_ENV: production
+      PORT: 4174
+      HOST: 0.0.0.0
+      DATA_DIR: /app/.data
+      HEALTH_GOVERNANCE_SCAN_INTERVAL_MINUTES: ${HEALTH_GOVERNANCE_SCAN_INTERVAL_MINUTES:-0}
+      AGENT_API_TOKEN: ${AGENT_API_TOKEN:-}
+      AUTH_MODE: ${AUTH_MODE:-open}
+      ADMIN_API_TOKEN: ${ADMIN_API_TOKEN:-}
+      AGENT_CONTROL_WEBHOOK_URL: ${AGENT_CONTROL_WEBHOOK_URL:-}
+      AGENT_VERIFICATION_RUNNER_URL: ${AGENT_VERIFICATION_RUNNER_URL:-}
+      AGENT_VERIFICATION_RUNNER_TOKEN: ${AGENT_VERIFICATION_RUNNER_TOKEN:-}
+      WORKSPACE_ROOTS: /workspace
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4174}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_AUTO_ANALYZE: ${LLM_AUTO_ANALYZE:-false}
+    volumes:
+      - ./data:/app/.data
+      - ./workspaces:/workspace
+    restart: unless-stopped

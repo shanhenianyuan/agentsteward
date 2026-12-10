@@ -1,0 +1,37 @@
+{
+  "name": "agentsteward",
+  "version": "2.16.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k \"npm:dev:server\" \"npm:dev:web\"",
+    "dev:server": "node --watch server/index.js",
+    "dev:web": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "start": "node server/index.js",
+    "check": "node --check server/index.js && node --check server/liveChangeMonitor.js && node --check server/impactAnalysis.js && node --check server/safetyManager.js && node --check server/projectManager.js && node --check server/codeIntelligence.js && node --check server/telemetry.js && node --check server/runtimeEvidence.js && node --check server/eventStore.js && node --check server/engineeringIntelligence.js && node --check server/qualityPolicy.js && node --check server/featureRegistry.js && node --check server/taskPlanner.js && node --check server/featureAssurance.js && node --check server/healthGovernance.js && node --check server/test/liveChangeMonitor.test.js && node --check server/test/projectManager.test.js && node --check server/test/healthGovernance.test.js && node --check server/test/engineeringIntelligence.test.js && node --check server/test/impactAnalysis.test.js && node --check server/test/codeIntelligence.test.js && node --check server/test/safetyManager.test.js && node --check server/test/qualityPolicy.test.js && node --check server/test/agentStewardClient.test.js && node --check server/test/featureRegistry.test.js && node --check server/test/runtimeEvidence.test.js && node --check server/test/telemetry.test.js && node --check server/test/taskPlanner.test.js && node --check server/test/runtimeDifferential.test.js && node --check server/test/featureAssurance.test.js && node --check examples/agent-hook/agentStewardClient.mjs && node --check examples/otel-runtime-evidence/agentStewardCodeEvidence.mjs && node scripts/verify-ui.mjs && node scripts/verify-bootstrap.mjs",
+    "test": "node --test server/test/*.test.js"
+  },
+  "dependencies": {
+    "chokidar": "^4.0.3",
+    "concurrently": "^9.1.2",
+    "cors": "^2.8.5",
+    "diff": "^7.0.0",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "lucide-react": "^0.468.0",
+    "multer": "^1.4.5-lts.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "ws": "^8.18.0",
+    "typescript": "^5.7.3",
+    "cytoscape": "^3.35.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^6.0.7"
+  },
+  "engines": {
+    "node": ">=20.10.0"
+  }
+}

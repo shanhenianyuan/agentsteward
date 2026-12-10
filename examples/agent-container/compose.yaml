@@ -1,0 +1,41 @@
+services:
+  agent-worker:
+    image: ${AGENT_IMAGE:?Set the approved Agent runtime image}
+    init: true
+    user: "${AGENT_UID:-10001}:${AGENT_GID:-10001}"
+    working_dir: /workspace
+    read_only: true
+    restart: "no"
+    volumes:
+      # Mount only the task-specific Git worktree. Never mount the project root or its parent.
+      - type: bind
+        source: ${TASK_WORKTREE_PATH:?Set the exact AgentSteward task worktree path}
+        target: /workspace
+        read_only: false
+        bind:
+          create_host_path: false
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=512m
+      - /run:rw,noexec,nosuid,nodev,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 4g
+    cpus: 2.0
+    environment:
+      AGENTSTEWARD_URL: ${AGENTSTEWARD_URL:?Set the internal AgentSteward API URL}
+      AGENT_OBSERVABILITY_TOKEN: ${AGENT_OBSERVABILITY_TOKEN:?Set the Agent-specific observability token}
+      AGENTSTEWARD_PROJECT_ID: ${AGENTSTEWARD_PROJECT_ID:?Set the registered project ID}
+      AGENTSTEWARD_TASK_ID: ${AGENTSTEWARD_TASK_ID:?Set the task ID}
+      AGENTSTEWARD_AGENT_ID: ${AGENTSTEWARD_AGENT_ID:?Set a stable unique Agent ID}
+    # Attach only to controlled networks. Enforce egress allowlists outside this file:
+    # AgentSteward API + approved model gateway; no unrestricted Internet or host network.
+    networks:
+      - agentsteward-agent-control
+
+networks:
+  agentsteward-agent-control:
+    external: true
+    name: ${AGENTSTEWARD_AGENT_NETWORK:-agentsteward-agent-control}
