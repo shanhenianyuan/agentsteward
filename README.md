@@ -1,24 +1,165 @@
-# AgentSteward 2.16 — Agent Coding Change Governance
+# AgentSteward
 
-> **v2.16.0 Progressive code architecture parsing and graph workbench:** immediately after a successful upload, enter the project architecture workbench: the real directory/module graph is shown first, then module dependencies, symbols and call relationships are filled in in real time; parsing stage, progress, file count, AST coverage and cache hit rate remain continuously visible; Cytoscape.js provides a zoomable, draggable, focusable interactive graph; incremental indexing reuses the parsing results of unchanged files by file content hash.
+> **Agent-Native Software Engineering Observability and Governance Control Plane**
 
-> **v2.15.0 Index persistence and incremental refresh stability hardening:** the index cache is persisted with gzip and restored only after validation against the SHA-256 fingerprint of the current code snapshot; AST/quality indexing of existing projects no longer blocks the HTTP service from listening, but instead enters a controlled background queue after the service is available; global concurrency of indexing tasks is limited, and file changes are merged through debouncing before automatic rebuild, avoiding a burst of Agent writes triggering multiple scan rounds; the frontend isolates Dashboard requests per project and per index cycle, keeps the previous valid monitoring view during code-change rebuilds, and displays the real index refresh status.
+AgentSteward is an engineering-grade control plane for autonomous AI software development — built for teams that let agents write production code and refuse to let that become an ungoverned black box. It is **framework-agnostic**: any agent runtime (LangGraph, AutoGen, CrewAI, OpenAI Agents SDK, or a custom orchestrator) can plug in by reporting standard lifecycle events — tasks, tool calls, file writes, tests, and completion.
 
-> **v2.14.0 Import-to-monitoring main chain hardening:** after selecting a local code folder, the browser uploads the relative directory as a platform-managed workspace copy; the server persists the project and immediately returns the project ID, then starts the observable indexing state machine in the background; the frontend automatically enters the real-time monitoring page and continuously fetches the scan stage and progress; once the index is ready, real files, modules, symbols and module dependency edges are loaded and the topology graph is drawn. Index errors show the real cause and a retry entry. Failures of subsidiary capabilities such as quality and security governance no longer block the display of the core code state.
+```
+┌──────────────────────────────────────────────────────────────┐
+│                    AgentSteward Control Plane                 │
+├──────────────┬──────────────┬──────────────┬─────────────────┤
+│  Structure   │   Behavior   │   Causality  │    Quality     │
+│  Code Intel. │ Agent Tele.  │  Trace Graph │  Quality Intel.│
+│  AST/module/ │ identity,    │ traceId/     │ builtin rules +│
+│  symbol/call │ role, team,  │ spanId,      │ SARIF + test   │
+│  graph,      │ task, tool,  │ parentSpan,  │ results →      │
+│  hotspots    │ heartbeat    │ OTLP ingest  │ gate policy    │
+├──────────────┴──────────────┴──────────────┴─────────────────┤
+│        Governance Layer — Engineering Dashboard               │
+│  live agents · real-time changes · arch hotspots · git state │
+│  quality gates · audit ledger · health governance            │
+└──────────────────────────────────────────────────────────────┘
+```
 
-AgentSteward is a software engineering observability and security governance control plane for autonomous agent development, multi-agent collaboration and the AI Coding Runtime. It is not bound to any particular Agent Framework: any agent that reports standard events at lifecycle points such as task, tool invocation, file write, test and completion can enter the unified engineering view.
+---
 
-This release no longer auto-registers sample projects. All Dashboard statistics are computed from the real static scans, Agent heartbeats, file change events, Trace/OTLP, quality scans and CI test reports of the currently registered codebases; when data is missing, empty states or "—" are shown, and no demo data is used to fill in. Codebase registration is done through the browser local folder picker, and imported content is managed as a platform-managed workspace copy.
+## Why AgentSteward
 
-The platform decomposes the software engineering process into five layers:
+AI coding agents are powerful and risky at the same time. Today most teams answer three questions days too late:
 
-1. **Structure layer (Code Intelligence)**: scans the codebase and extracts modules, files, function/class/interface symbols, relative import relationships and structural hotspots.
-2. **Behavior layer (Agent Telemetry)**: collects Agent identity, role, team, task, tool, current file and status; supports heartbeats and parent-child Agent association.
-3. **Causality layer (Trace Graph)**: uses Trace ID, Span ID and Parent Span ID to chain orchestration, delegation, tool calls, code modifications and tests into a single execution chain; supports OTLP/HTTP JSON.
-4. **Quality layer (Quality Intelligence)**: merges built-in rules, external SARIF scanner results and automated test results, and forms pass/warn/block conclusions according to the project gate policy.
-5. **Governance layer (Engineering Dashboard)**: displays active Agents, live changes, architecture hotspots, Git workspaces, quality gates, test trends and unattributed changes.
+- **What is the agent actually doing?** — which files, which symbols, which tools, in what order?
+- **Can I trust the changes?** — did the tests really run? is the code structurally sound? is the runtime behavior proven?
+- **What happens when it goes wrong?** — what was touched, who approved it, what evidence exists?
 
-## 2.16 Progressive Code Architecture Parsing and Interactive Graph
+AgentSteward turns these from "after the fact forensics" into **live, gated, auditable engineering process**. It does not try to be another coding agent or another CI/CD tool — it is the **governance layer between your agents and your repository**.
+
+### Core value proposition
+
+- **See everything agents do.** Five-layer observability (structure → behavior → causality → quality → governance) reconstructs the full picture of agent-driven development: not just "a file changed", but *which agent changed it, against which approved plan, through which tool, with what trace and what quality evidence*.
+- **Gate before harm.** Code changes flow through a security workflow (baseline snapshot → isolated worktree → write leases → live drift audit → independent verification runner → human approval) that is **fail-closed by design**: without a trusted runner, nothing gets written.
+- **Prove, don't claim.** Evidence is the currency: Git-commit-bound completeness proofs, HMAC-signed audit ledgers, per-test-case results, and runtime telemetry mapped to code symbols — never a dashboard that fakes data with placeholders.
+- **Works with any agent.** No SDK lock-in, no framework rewrite. A lightweight, dependency-free client (`agentStewardClient.mjs`) or plain OTLP/HTTP JSON events are enough to onboard.
+
+---
+
+## Architecture strengths
+
+### 1. Five-layer engineering model with explicit boundaries
+
+| Layer | What it does | Honest boundary |
+|---|---|---|
+| **Structure** — Code Intelligence | TypeScript Compiler API extracts modules, files, functions/classes/interfaces, imports, call graph, and contract-reference graph | High-confidence for JS/TS/JSX/TSX; other languages use explicitly-labeled heuristic parsing; truncated indexes escalate risk instead of pretending completeness |
+| **Behavior** — Agent Telemetry | Agent identity, role, team, task, tool, current file; heartbeats and parent/child agent relations | Attribution is only made when a unique agent candidate exists — concurrent agents are marked `ambiguous`, never guessed |
+| **Causality** — Trace Graph | `traceId` / `spanId` / `parentSpanId` chains linking orchestration, delegation, tool calls, edits, and tests; OTLP/HTTP JSON ingest | Trace is the focus today; full Metrics/Logs collection is explicitly out of scope |
+| **Quality** — Quality Intelligence | Built-in static rules + external SARIF 2.1.0 + test results merged into a project policy gate | The gate is a judgment API; CI/CD decides to block or release — AgentSteward never silently runs repository scripts |
+| **Governance** — Dashboard | Live agents, real-time changes, arch hotspots, git workspace state, quality gates, audit ledger, health governance | All statistics come from real scanned/observed data; empty states are shown as empty |
+
+### 2. Security workflow that is safe by construction
+
+```
+ intake → plan review → baseline verification → isolated git worktree
+ → per-file write leases → live drift monitoring → change verification
+ → integration candidate verification → human approval → promotion ref
+```
+
+- **Fail-closed baseline:** no trusted verification runner → no writes, ever. AgentSteward never executes repository test scripts inside its own process (they are arbitrary code); all verification is delegated to an isolated Runner with white-listed commands.
+- **Isolated development:** each task gets its own git worktree + branch, declared `allowedPaths`, and a persistent 60-second per-file write lease. The main workspace is never touched by agents directly.
+- **Live semantic audit:** optional LLM-based audit detects plan drift, unplanned deletions, and bypass writes; high/critical alerts freeze the task until a human acts.
+- **Non-destructive recovery:** snapshots and verified rollback candidates are created as git refs and PRs — no `reset --hard`, no force-push, no silent branch moves.
+
+### 3. Tamper-evident audit ledger
+
+Every safety operation is appended to a hash-chained, SHA-256 signed audit ledger (`safety-audit/<projectId>.jsonl`). With `AGENTSTEWARD_AUDIT_HMAC_KEY` configured, entries carry HMAC-SHA256 signatures and independent anchor files. **Directly editing issues/policy/reports without touching the ledger is detected online** and locks further mutations — tampering is caught, not papered over.
+
+### 4. Runtime evidence that maps code to behavior
+
+OTel spans tagged with `code.filepath`, `code.function.name`, `vcs.revision`, `service.version` and feature/test IDs are mapped onto the static symbol graph and aggregated into hourly runtime evidence (up to 720 buckets). Feature-level before/after differential regression compares baseline vs candidate versions with:
+
+- Git-commit-first candidate identification,
+- same-hour watermark adjustment,
+- bounded-latency histograms with explicit saturation handling,
+- and per-test-case attribution — *no passing test result is ever claimed without exact `testCaseId` + commit evidence*.
+
+### 5. Feature assets as a first-class engineering artifact
+
+The feature registry treats **business features** (not directories) as the unit of analysis: feature profiles, versioned feature contracts, bound historical test cases, completeness proofs per candidate commit, risk waivers per individual finding — and health governance that persists a technical-debt ledger with state commitments bound to the audit chain.
+
+---
+
+## Vision (2026 and beyond)
+
+AgentSteward is built to grow with the industry, not to solve a single point-in-time problem:
+
+- **Polyglot indexing without overclaiming.** Tree-sitter and SCIP adapters are the documented route to native parsing/symbol indexing for Python, Go, Rust, Java and beyond — enabled per-language only after consistency testing; heuristic fallbacks stay explicitly labeled until then.
+- **Real-time code-change supervision.** The release cadence is moving toward post-write, near-real-time supervision of isolated worktrees (v2.12+), with per-task snapshots and code-block-level risk protection — strengthening the loop between "agent writes" and "platform freezes".
+- **From single-node to distributed trust.** The current state store (atomic JSON + in-process lease map) intentionally serves one API instance. The roadmap replaces it with transactional storage + distributed lease fencing + remote WORM audit replication, enabling multi-replica deployments without weakening guarantees.
+- **Enterprise hardening.** Built-in RBAC/SSO, key management through Secret Manager/KMS, and external immutable audit storage are first-class targets — because a governance plane must itself be governable.
+- **A reference point for AI-coding governance.** As agent-driven development becomes the norm, AgentSteward aims to be the de-facto standard boundary between autonomous agents and production repositories: observable, gated, auditable, and always honest about what it does and does not know.
+
+---
+
+## Quick start
+
+Requirements: Node.js 20+.
+
+```bash
+cp .env.example .env          # set AGENT_API_TOKEN / ADMIN_API_TOKEN
+npm install
+npm run check && npm test
+npm run dev                   # Dashboard http://localhost:5173  API :4174
+```
+
+Docker:
+
+```bash
+cp .env.example .env
+mkdir -p data workspaces && sudo chown -R 1000:1000 data workspaces
+# put repos to monitor into ./workspaces (mounted at /workspace)
+docker compose up -d --build
+# visit http://localhost:4174
+```
+
+Register a repository from the Dashboard (server-side directory path or browser folder upload), then integrate your agents:
+
+```js
+import { AgentStewardClient } from './examples/agent-hook/agentStewardClient.mjs';
+
+const monitor = new AgentStewardClient({
+  baseUrl: process.env.AGENTSTEWARD_URL,
+  token: process.env.AGENT_API_TOKEN,
+  projectId: process.env.AGENTSTEWARD_PROJECT_ID,
+  agentId: 'orchestrator-01', agentName: 'Orchestrator', agentRole: 'planner'
+});
+await monitor.withSpan('implement-feature', async (ctx) => { /* agent work */ });
+```
+
+OpenTelemetry users can instead POST OTLP/HTTP JSON to `/api/otel/v1/traces` with `agentsteward.project_id` / `agentsteward.agent_id` attributes — no SDK required.
+
+---
+
+## Security & deployment notes
+
+- **Never expose management APIs directly to the public internet.** Agent tokens protect agent/OTLP/test/SARIF intake only; production deployments must sit behind a reverse proxy with SSO/RBAC, TLS, and audit logging.
+- **Verify runners and agents are isolated.** Agent containers should mount only the task worktree, run read-only rootfs as non-root, drop capabilities, and have restricted egress (see `examples/agent-container/`).
+- **Keep the HMAC key stable and out of source control.** Rotating it intentionally locks old signed ledgers; back up anchor files to external immutable/WORM storage for high-assurance deployments.
+- **Full integration protocol, API reference and per-release change notes**: see the sections below and `docs/CODE_INTELLIGENCE.md`.
+
+---
+
+## Repository layout
+
+- `server/` — Express + WebSocket backend: intake, indexing, safety, quality, runtime evidence, assurance, health governance
+- `src/` — React dashboard (9 workbenches: monitor, task planning, features, impact graph, runtime evidence, differential regression, smart regression, assurance, health governance)
+- `examples/` — agent SDK, OTel code-evidence helper, isolated agent container, sample agent app, verification-runner contract
+- `docs/` — deep-dive design notes
+
+---
+
+## Version history & deep-dive reference
+
+Detailed per-release change notes follow. Key capabilities by release: **v2.16** progressive code-architecture parsing & interactive graph (Cytoscape.js, incremental SHA-256 parse cache) · **v2.15** index persistence & background startup · **v2.14** import-to-monitoring pipeline · **v2.12** real-time code-change supervision & code-block-level risk protection · **v2.9** continuous health governance with signed state commitments & online audit verification · **v2.7** feature completeness proof, runtime contract gate & HMAC-signed audit ledger · **v2.4/2.5** smart regression governance (test synthesis, cross-feature correlation, controlled repairs) · **v2.2** feature-level before/after delta regression · **v2.0** runtime behavior evidence (static graph + runtime + feature assets) · **v1.5–1.9** secure development loop, task pre-planning, function-level impact graph, type/contract reference graph · **1.x** five-layer foundation, OTel trace, SARIF/test intake, quality gate.
+
+### v2.16 — Progressive Code Architecture Parsing and Interactive Graph
 
 1. **Enter the parsing workbench immediately after upload**: after the project is written to disk, the upload API synchronously returns the project ID, the initial index status and a directory-level preview; the browser navigates immediately instead of waiting for the full AST, call graph and quality baseline.
 2. **Graph first, deep indexing second**: first show the real module and file distribution, then progressively publish module import dependencies and function call/symbol reference graphs; the quality baseline is completed separately in the background.
@@ -29,7 +170,7 @@ The platform decomposes the software engineering process into five layers:
 
 See [`docs/CODE_INTELLIGENCE.md`](docs/CODE_INTELLIGENCE.md) for details.
 
-## 2.15 Index Persistence, Background Startup and Incremental Refresh
+### v2.15 — Index Persistence, Background Startup and Incremental Refresh
 
 1. **Compressed index cache**: compute a SHA-256 fingerprint of the real code snapshot and persist modules, files, symbols, dependency edges and the quality baseline in gzip form; after a service restart, the cache is restored only when the current workspace content fingerprint matches exactly; if files have changed or the cache structure is abnormal, indexing runs again automatically.
 2. **Startup decoupled from indexing**: before the HTTP service begins listening, only project metadata, file snapshots and file watchers are restored; AST/quality scans are no longer executed synchronously per project; after the service starts listening, existing projects are placed into the background index queue.
@@ -39,7 +180,7 @@ See [`docs/CODE_INTELLIGENCE.md`](docs/CODE_INTELLIGENCE.md) for details.
 
 The index persistence directory is `.data/index-cache/`, and files are written with restricted permissions. Cache corruption, size overflow or fingerprint mismatch are all treated as cache misses and never cause project import failure. The default value of `INDEX_CONCURRENCY` is `2`.
 
-## 2.14 Index Pipeline from Code Import to Real-Time Monitoring
+### v2.14 — Index Pipeline from Code Import to Real-Time Monitoring
 
 Browser directory import and server-side workspace registration both enter the same project indexing state machine. The core business pipeline is as follows:
 
@@ -50,7 +191,7 @@ Browser directory import and server-side workspace registration both enter the s
 5. **Load monitoring page**: after the index reaches `ready`, the frontend requests the Dashboard, showing the real file list, modules, function/class symbols, lines of code, quality status and the module dependency topology; when no static dependencies are detected, this is stated explicitly and no fake connections are generated.
 6. **Exception recovery**: on indexing failure, the specific stage and the error cause are kept and a forced retry is available; when indexing succeeded but loading Dashboard subsidiary data failed, only the monitoring view is reloaded and the code is not re-scanned.
 
-### Project Index API
+#### Project Index API
 
 | Method | Path | Description |
 |---|---|---|
@@ -61,11 +202,11 @@ Browser directory import and server-side workspace registration both enter the s
 
 `ready` means the code state and the module dependency index are available; if the quality baseline fails on its own, the unavailability reason is reported in the quality area but the real code architecture is not hidden. A single-file syntax/AST parse exception degrades to heuristic parsing with diagnostics preserved. The static topology is evidence based on parseable import/require/module-resolution; it is not equivalent to the complete runtime dependency graph.
 
-## 2.12 Real-Time Code Change Supervision and Code-Block-Level Risk Protection
+### v2.12 — Real-Time Code Change Supervision and Code-Block-Level Risk Protection
 
 The core object of AgentSteward supervision is the real code changes that agents make to the isolated work tree while executing development tasks. 2.12 adds before/after version snapshots and code symbol diff analysis on top of the existing task isolation and filesystem watching pipeline: it captures file additions/modifications/deletions, compares JS/TS AST symbols or heuristic symbols of other supported languages, and matches each change against the approved file and code block plan.
 
-### Real-Time Observation Contents
+#### Real-Time Observation Contents
 
 - **File level**: file additions, modifications and deletions in the work tree; file events are strictly distinguished from code symbol changes.
 - **Code block level**: additions, modifications and deletions of symbols such as functions, classes, methods, interfaces, types, enums, constants and properties; line ranges and export attributes are shown where possible.
@@ -73,23 +214,23 @@ The core object of AgentSteward supervision is the real code changes that agents
 - **Diff preview**: the Dashboard can expand the real added/deleted source lines. The preview saves only a limited number of lines and redacts common key/token assignments; if the source contains PEM private key markers, no preview is saved. The audit ledger keeps only summaries, symbol names and risk information — never the full source code.
 - **Risk handling**: an unplanned whole-file deletion or exported-symbol deletion triggers a critical level and freezes the task; unplanned symbol deletions and public export signature changes trigger high-risk handling. The platform writes an audit event, creates an alert, and sends a pause suggestion to the orchestrator through the existing Agent control Webhook.
 
-### API
+#### API
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/safety/changes?projectId=...&taskId=...&limit=100` | Queries real-time file/symbol-level change records in the task's isolated work tree |
 
-### Monitoring Boundary and Baseline Integrity
+#### Monitoring Boundary and Baseline Integrity
 
 The watcher emits events after the filesystem write completes and a stability wait elapses — 250 ms by default. It is therefore **near-real-time post-hoc observation with fast freezing**, not kernel-level write interception; the first dangerous write may already have happened in the isolated work tree, but it cannot directly pollute the main workspace. The existing `/api/safety/guard/check` pre-write check should still be called by the Agent tool or the orchestrator. To enforce blocking before the first write, the Hook/tool gateway must subsequently become the Agent's only write entry point.
 
 To bound memory usage, the initial snapshot captures at most 2,500 files, at most 2 MiB per file and 64 MiB of total content across the whole isolated work tree; therefore the first modification of an unplanned path also provides a real before/after Diff where possible, while the violation is still judged independently against the allowed scope. Files that never entered the snapshot explicitly show "previous baseline unavailable" at their first modification, instead of mistaking unknown content for a function deletion; after that file completes one valid snapshot, subsequent changes resume per-change comparison. Binary files are never parsed as text Diffs.
 
-## 2.9 Continuous Health Governance, Business State Commitment and Online Audit Verification
+### v2.9 — Continuous Health Governance, Business State Commitment and Online Audit Verification
 
 2.9 upgrades continuous health governance from manual scanning to an optional server-side periodic scan, and further strengthens the integrity verification of the governance ledger. The focus is on avoiding the blind spot where "audit events are untouched but the business issue ledger is directly rewritten", and on avoiding evidence gaps being mis-displayed as confirmed quality risks.
 
-### Continuous Health Scanning
+#### Continuous Health Scanning
 
 - The "Continuous Health Governance" page of the Dashboard provides a manual full scan and shows whether automatic scanning is enabled.
 - Server-side periodic scanning can be configured via `HEALTH_GOVERNANCE_SCAN_INTERVAL_MINUTES`; `0` disables it, and the valid enabling range is 15–1440 minutes. It is disabled by default, so that a high-frequency full re-scan is not triggered automatically before the repository scale has been assessed.
@@ -97,7 +238,7 @@ To bound memory usage, the initial snapshot captures at most 2,500 files, at mos
 - A scan refreshes the architecture index, but never executes repository scripts, modifies code or auto-closes issues. A failed scan only writes a server-side log and does not overwrite the previous successful report.
 - Project scans are still coordinated within a single AgentSteward service process; multi-replica deployments must migrate to a shared queue/distributed task lock and cannot rely on an in-process Map for deduplication.
 
-### Business State Summary Bound to the Audit Chain
+#### Business State Summary Bound to the Audit Chain
 
 After every completed health governance state change, the platform computes a state summary of `schemaVersion/projectId/policy/latestReport/issues/scans` and writes it into the `health.state.committed` audit event. If `AGENTSTEWARD_AUDIT_HMAC_KEY` is enabled, the event also receives an HMAC-SHA256 signature. Startup verification, online verification and every subsequent pre-write check all confirm:
 
@@ -110,14 +251,14 @@ Therefore directly editing `issues`, `policy` or `latestReport` without touching
 
 Historical records created before the upgrade have no state summary event and are marked `legacy-unverified`; they are never disguised as verified. After that project's first new-version governance write completes, subsequent states begin to bind summaries. When HMAC is not configured, the hash chain and state summaries are still verified, but without key-based authentication capability; higher-assurance deployments should still place the key in a Secret Manager/KMS and store backups in external immutable/WORM storage.
 
-### Health Conclusions and Technical Debt Lifecycle Corrections
+#### Health Conclusions and Technical Debt Lifecycle Corrections
 
 - Only when there are low-confidence runtime observation gaps does the report stay `insufficient_evidence`; the presence of a single low-severity reminder does not escalate it to `attention`.
 - When a closed issue or an issue "pending manual confirmation of abatement" reappears, it is reopened using its original stable ID, with `previousStatus=reopened` recorded.
 - A feature proof that previously passed counts toward the current proof coverage only when the Git workspace is clean, the candidate Commit is non-empty and aligned with the current HEAD; proofs without a Commit remain historical evidence.
 - HMAC format errors explicitly fail-closed, so an anomalous signature length never triggers an underlying `timingSafeEqual` exception.
 
-### API
+#### API
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -129,13 +270,14 @@ Historical records created before the upgrade have no state summary event and ar
 
 The above endpoints are directly accessible in the default `AUTH_MODE=open` mode; to enable admin token validation, explicitly set `AUTH_MODE=token`.
 
-## 2.7 Feature Completeness Proof, Runtime Contract Gate and Signed Audit Ledger
+### v2.7 — Feature Completeness Proof, Runtime Contract Gate and Signed Audit Ledger
 
 2.7 upgrades the feature list into a versioned "feature contract" and generates precise Commit-bound completeness proofs once the Git integration candidate is produced. A proof binds the feature profile version, the contract summary, the Git Blob fingerprints of source files, per-test-case results, runtime deltas and integration Runner verification. If the contract or feature profile later changes, the original proof remains as historical evidence but is marked stale for the current version.
 
-### Feature Contract
+#### Feature Contract
 
 Each feature can maintain:
+
 - observable, judgment-able acceptance criteria, with evidence types of manual acceptance, historical tests or runtime behavior;
 - historical test cases that must be executed, with per-case results;
 - runtime services, deployment environments, minimum Span sample counts and evidence validity period;
@@ -144,7 +286,7 @@ Each feature can maintain:
 
 Runtime contracts are compared using the exact candidate Git Commit, service and environment. Metrics exceeding the feature thresholds are blocking items; when business instrumentation is explicitly required but the sample/coverage is insufficient, it can only be supplemented with evidence or reviewed manually. Runtime deltas still do not replace per-test-case functional tests on the isolated Runner.
 
-### Completeness Proof and Approval
+#### Completeness Proof and Approval
 
 - Every proof binds the candidate Commit, the feature profile version and the feature contract summary; each associated source file is verified via its Git Blob fingerprint.
 - The proof summary and the corresponding `proof.generated` record in the ledger must both be checked, preventing modifications to only the proof JSON without a matching audit event.
@@ -153,7 +295,7 @@ Runtime contracts are compared using the exact candidate Git Commit, service and
 - Explicitly failed tests, runtime regressions, candidate Commit mismatches, stale integration/manual/runtime evidence, incomplete source file fingerprints and corrupted audit ledgers are not waivable.
 - A manual waiver only means an authorized owner explicitly accepts the specified evidence gap; it does not mean the tests passed and does not change the original proof conclusion.
 
-### HMAC-Signed Audit Ledger
+#### HMAC-Signed Audit Ledger
 
 Configure `AGENTSTEWARD_AUDIT_HMAC_KEY` (a random key of at least 32 bytes) in `.env` to sign newly written audit events with HMAC-SHA256 and maintain an independent ledger header anchor per project. The anchor is stored separately from the data JSON, making it possible to detect truncation of the event tail, stripping of the signature field, missing/rolled-back anchors and wrong keys. After tampering is detected, the platform locks subsequent contract changes and completeness approvals; verification operations never re-sign or overwrite anchors that already showed anomalies.
 
@@ -168,11 +310,11 @@ Configure the generated value as the server-side `AGENTSTEWARD_AUDIT_HMAC_KEY`. 
 
 **Security boundary**: HMAC with detached anchors prevents an attacker who can only modify a single ledger file from tampering/truncating it without a trace, but if the data directory and the key are both fully controlled at the same time, the platform itself cannot provide absolute tamper-proof guarantees. Higher-assurance deployments should host the HMAC key in a Secret Manager/KMS and periodically copy anchors to external immutable/WORM storage. Historical unsigned records are never rewritten to "signed"; after the key is enabled, new events are signed and the Dashboard shows the signature coverage ratio.
 
-### New APIs and Pages
+#### New APIs and Pages
 
 The feature completeness workbench is managed via `GET /api/assurance`, `PUT /api/assurance/contracts/:featureId`, `POST /api/assurance/contracts/:featureId/attest`, `GET /api/assurance/proofs/:proofId` and `POST /api/assurance/ledger/verify`. The above endpoints require no admin token by default; they can be explicitly protected via `AUTH_MODE=token`. The Dashboard page shows the contract version, proof summary/ledger association, source fingerprint completeness, current/historical proof status, per-item evidence gaps, HMAC signature coverage and independent anchor status.
 
-## 2.5 Smart Regression Governance Reliability Enhancements
+### v2.5 — Smart Regression Governance Reliability Enhancements
 
 2.5, on top of test drafts, cross-feature anomaly correlation and controlled repairs, focuses on tightening the trustworthiness of test assets and the idempotency of governance operations.
 
@@ -187,11 +329,11 @@ The feature completeness workbench is managed via `GET /api/assurance`, `PUT /ap
 
 These enhancements never make model-generated code automatically written into the repository, nor do they lower the original isolation Worktree, Runner verification and human integration requirements.
 
-## 2.4 Smart Test Generation, Cross-Feature Regression Correlation and Controlled Repairs
+### v2.4 — Smart Test Generation, Cross-Feature Regression Correlation and Controlled Repairs
 
 2.4 adds a "Smart Regression Governance" workbench on top of feature-level runtime deltas, bringing test gaps, cross-feature anomaly correlation and repair tasks into a single human-controlled workflow.
 
-### Automated Test Design
+#### Automated Test Design
 
 The platform generates test design drafts by combining the affected features/symbols from task impact analysis, feature acceptance criteria, existing historical test coverage and the latest delta regression results. When no LLM is configured, structured rules generate the drafts; after a model API Key is configured, it can assist in enriching test names, preconditions, execution steps, assertions and reference code drafts.
 
@@ -199,7 +341,7 @@ Important boundary: model output is only a **test design pending review**; it is
 
 The file paths suggested by test drafts are references only; they do not imply an existing test file. The imports, Fixtures, assertions and test frameworks in the code drafts must be implemented by the Agent/engineer against the real project; the platform never treats templates as executable tests.
 
-### Cross-Feature Anomaly Correlation Analysis
+#### Cross-Feature Anomaly Correlation Analysis
 
 Features in the `regression`, `watch` and `insufficient` records can enter correlation analysis. The correlation algorithm aggregates:
 
@@ -212,11 +354,11 @@ Features in the `regression`, `watch` and `insufficient` records can enter corre
 
 The analysis levels are high correlation, strong correlation, possible correlation and insufficient evidence. **These levels express correlation strength, not formal causation.** Shared services, dependencies, environments or traffic structures can cause co-movement. Only when a clear runtime regression appears and multiple evidence classes are highly correlated does the platform pause the correlated task and trigger a severe alert; low-confidence situations are never automatically blamed on the current task.
 
-### Controlled Repair Workflow
+#### Controlled Repair Workflow
 
 Analysis results can generate repair task suggestions listing the affected features, evidence, acceptance criteria and safety constraints. Only after the engineering owner approves does the platform create a new pending-review task plan through the existing Task Planner. A repair task still needs its code-block-level plan re-reviewed before an isolated Worktree is created; it never automatically modifies files, creates a writable workspace, merges, or moves the main branch.
 
-### New APIs
+#### New APIs
 
 The following governance endpoints require no admin token by default (`AUTH_MODE=open`); after explicitly setting `AUTH_MODE=token`, they uniformly require the admin token:
 
@@ -233,19 +375,20 @@ The following governance endpoints require no admin token by default (`AUTH_MODE
 
 A `/api/engineering/tests/synthesize` request body can contain `projectId`, `taskId`, `comparisonId`. If a model API Key is configured, the model can help enrich the test drafts; even when `LLM_AUTO_ANALYZE` is not enabled, this endpoint calls the model with an independent prompt only when a Key already exists, and on failure falls back to local rule drafts and returns a warning.
 
-### New Dashboard
+#### New Dashboard
 
 "Smart Regression Governance" is added to the left navigation, including:
+
 - an automated test design workbench with code draft preview;
 - test draft approval, independent implementation tasks, trusted Runner verification and activation status;
 - cross-feature anomaly correlation scores, evidence items and confidence;
 - repair task suggestions, human approval and new task plan links.
 
-## 2.2 Feature-Level Before/After Delta Regression: From Code Impact to Runtime Evidence
+### v2.2 — Feature-Level Before/After Delta Regression: From Code Impact to Runtime Evidence
 
 2.2 further strengthens version-aware feature delta regression on top of 2.1's runtime evidence. The platform can capture the pre-change baseline for affected features, recording Span counts, error counts, latency histograms, explicit business outcomes and historical test case states per feature/service/environment; after the candidate version is deployed to staging, Git Commit or `service.version` isolates and compares the new code's runtime data against the baseline. Delta results enter the task approval gate: clear historical case regressions and significant error-rate/business-failure-rate degradation with sufficient samples block the approval; insufficient samples, mixed versions, unattributed versions, test results that cannot be precisely attributed, or incomparable metrics go to manual review — "no problem observed" is never automatically equated with a clean pass.
 
-### Candidate Version Identification Priority
+#### Candidate Version Identification Priority
 
 1. **Git Commit (preferred)**: read `vcs.revision`, `deployment.revision` or `service.commit` on the OTel Resource or Span. The task's commit SHA can be explicitly passed via the `candidateCommit` delta API parameter. Even when `service.version` is unchanged, different code commits under the same service version can be isolated.
 2. **Service version**: when there is no Commit, the `candidateVersion` can be explicitly specified via `service.version`, or the unique new version that appeared after baseline capture is auto-detected.
@@ -253,7 +396,7 @@ A `/api/engineering/tests/synthesize` request body can contain `projectId`, `tas
 
 The baseline also saves an hourly watermark snapshot. If the baseline and candidate observations fall in the same hourly bucket, the platform subtracts the Commit/version samples before the capture time, so old traffic is not mixed into the candidate version. If a user-explicitly-filled `service.version` equals the baseline's, the platform first looks for the unique new Commit that appeared after the baseline; if the new and old code still cannot be distinguished, it goes to manual review only. Spans with neither version nor Commit are separately marked as unattributed evidence; known old Commits are excluded even without `service.version` and are never mistaken for candidate traffic.
 
-### Metric Semantics and Safety Gate
+#### Metric Semantics and Safety Gate
 
 - **Span error rate**: the proportion of OTel Spans with Error status; not equivalent to the business request failure rate.
 - **Business success/failure rate**: compared only when applications explicitly report `agentsteward.outcome=success/failure` or `app.outcome` and the coverage reaches the threshold.
@@ -264,13 +407,13 @@ The baseline also saves an hourly watermark snapshot. If the baseline and candid
 
 The Dashboard's "Feature Delta Regression Center" supports capturing baselines, specifying candidate service versions/Commits, and viewing per-feature runtime metrics and test deltas. The endpoints are `POST /api/runtime/baselines/capture`, `POST /api/runtime/baselines/:baselineId/compare` and admin query endpoints; the compare endpoint accepts `candidateCommit` or `candidateVersion`.
 
-## 2.0 Runtime Behavior Evidence: Static Graph + Runtime Execution + Feature Assets
+### v2.0 — Runtime Behavior Evidence: Static Graph + Runtime Execution + Feature Assets
 
 2.0 maps OTel code-level Spans to the static symbol graph, human-confirmed feature profiles and historical test cases, and persists them as hourly-aggregated runtime evidence (keeping at most the latest 720 hourly buckets). The Dashboard adds a "Runtime Evidence" page providing observation windows, activity time distribution, the full-feature runtime observation matrix, code symbol execution records, service versions, Agents, error Spans, associated tests and Trace parent/child Span nesting. Task planning and feature impact analysis also read this runtime evidence, helping identify high-frequency change paths and affected features. Affected-feature cards show the observed service versions, deployment environments and error Spans; if an affected feature already has error Spans in the baseline window, an "existing runtime error baseline" medium-risk hint is formed, requiring a before/after development comparison, but historical errors are never directly judged as defects of the current code.
 
-### OTel Code-Level Attributes
+#### OTel Code-Level Attributes
 
-The platform receive endpoint is `POST /api/otel/v1/traces`, using `Authorization: Bearer $AGENT...`. In addition to the standard OTLP Trace fields, applications are advised to set the following on active Spans:
+The platform receive endpoint is `POST /api/otel/v1/traces`, using `Authorization: Bearer <token>` (only required when `AUTH_MODE=token`). In addition to the standard OTLP Trace fields, applications are advised to set the following on active Spans:
 
 | Attribute | Purpose | Requirement |
 |---|---|---|
@@ -307,7 +450,7 @@ export async function createInvoice(input) {
 
 Report repository-relative paths; absolute paths are accepted only when the suffix uniquely matches an indexed file, and same-name files are never guessed; the event history keeps only relative paths or file names, and the original host paths are used only for in-memory matching at the current time, never written into event logs. `service.version`, `vcs.revision` and the deployment environment usually live on the OTel Resource, so the platform reads both Resource and Span attributes. Delta regression aligns candidate code by `vcs.revision` first; build/deploy pipelines should inject the actual Git SHA into the OTel Resource, or pass `serviceCommit` to set the attribute when using the Span-level helper. Event logs keep only the necessary whitelisted attributes; arbitrary OTel attributes (for example Authorization, SQL statements or raw absolute file paths) are never persisted. When the OTel SDK has no active Span, the sample helper returns `false` and never creates a Trace on its own.
 
-### Interpretation Boundaries of Runtime Evidence
+#### Interpretation Boundaries of Runtime Evidence
 
 - The feature matrix always lists every feature in the feature list. Features with no Spans in the current observation window show "no observation" instead of being hidden, marked unused or marked safe.
 - A runtime Span proves that some observed execution happened in a specific environment, service version and sampling window; it is not test coverage, total business requests, a complete call graph, or a proof of feature correctness.
@@ -318,11 +461,11 @@ Report repository-relative paths; absolute paths are accepted only when the suff
 
 Runtime evidence query (no auth by default; optional token mode): `GET /api/runtime/evidence?projectId=<id>&windowHours=24`. `windowHours` supports 1–720. Task planning reads 24-hour runtime evidence in both the preliminary and final impact analysis; when a different window is needed for formal task policy, it should be extended through API configuration instead of treating runtime evidence as a fixed truth.
 
-## 1.5 Secure Development Loop: Isolate First, Then Verify, Then Approve
+### v1.5 — Secure Development Loop: Isolate First, Then Verify, Then Approve
 
 > The core goal is not to promise "absolute zero risk" (no single application can mathematically guarantee zero risk against any external program with write permission), but to confine risk inside the task isolation zone and place unbypassable verification and human approval gates before the main branch/official release. Production must enable the Agent write Hook, container/OS permission isolation and a trusted CI Runner at the same time.
 
-### 1. Workflow and State Machine
+#### 1. Workflow and State Machine
 
 1. **Safety baseline**: the platform first captures a snapshot of the current work tree with a temporary `GIT_INDEX_FILE`, creating `refs/agentsteward/snapshots/<project>/<snapshot>`. It does not move user branches or modify the user's staging area. Non-ignored untracked files also enter the snapshot; Git-ignored files do not.
 2. **Baseline verification**: an independent verification Runner runs whitelisted commands on the baseline snapshot. Only with `baselineVerification.status=passed` can the Agent pass the pre-write check. Without a Runner, without test commands, or on baseline failure, the task stays in `awaiting_baseline` / `frozen` and the Agent is not allowed to start writing.
@@ -332,7 +475,7 @@ Runtime evidence query (no auth by default; optional token mode): `GET /api/runt
 6. **Integration candidate verification**: the platform rehearses the target branch against the task commit with `git merge-tree --write-tree` to detect merge conflicts, then executes the third-stage integration tests on the candidate worktree. Only when all three stages — baseline, change and integration candidate — pass does the state enter `awaiting_approval`.
 7. **Human approval**: the approver must fill in a review comment. The platform creates a two-parent Git integration commit and writes `refs/agentsteward/promotions/<project>/<task>`. **The main branch is never moved or released automatically**; the formal merge still goes through a controlled Pull Request/CI process.
 
-### 2. Version Snapshot, Recovery and Rollback Principles
+#### 2. Version Snapshot, Recovery and Rollback Principles
 
 - Checkpoints are retained as Git commit objects plus AgentSteward-specific refs. The user's original HEAD, branches and index are never changed by the safety snapshot flow.
 - Snapshots contain tracked files and work tree content not ignored by `.gitignore`; ignored files (for example dependency caches, key files) do not enter snapshots. Do not commit keys to Git.
@@ -340,7 +483,7 @@ Runtime evidence query (no auth by default; optional token mode): `GET /api/runt
 - After a task is rejected, the isolated work tree and evidence are kept for investigation; after fixes, the task can be restarted and re-submitted under human verification.
 - Snapshot refs, task branches, commit snapshots and promotion refs all live in the same Git repository's ref namespace. Production must still back up the Git repository and `DATA_DIR`; remote mirrors and offline backups are recommended.
 
-### 3. Smart Audit and Alerting
+#### 3. Smart Audit and Alerting
 
 After enabling "AI review on change", the task semantic audit hands the model the task description, acceptance criteria, allowed paths, the changed file list and a redacted Diff, requiring output on goal alignment (aligned/partial/drift/uncertain), potential regressions, affected existing features, missing acceptance items and suggested actions. Real-time watching is rate-limited per task, and a full audit runs at task submission. `drift`, `uncertain`, model-audit failure or critical risk blocks/freezes; `partial` and high risk enter manual review. Model judgment is a risk signal, not a correctness proof; the final decision still rests with isolated tests and human approval. Code and Diffs are passed to the model as untrusted inputs, and the model must not execute any instructions inside them; confirm the code egress policy before enabling.
 
@@ -356,7 +499,7 @@ After enabling "AI review on change", the task semantic audit hands the model th
 
 Safety operations are written to `DATA_DIR/safety-audit/<projectId>.jsonl`, each record containing the previous record's hash and its own SHA-256. Startup validates line by line; tampering, missing lines or a broken chain sets `auditIntegrity.valid=false` and locks safety operations. This mechanism detects common offline tampering, but cannot resist a high-privilege attacker who simultaneously controls the application host, the data directory and all backups; production is advised to sync audit copies to remote WORM/object-lock storage.
 
-### 4. Independent Verification Runner (Required for Production Safety)
+#### 4. Independent Verification Runner (Required for Production Safety)
 
 AgentSteward **never executes `npm test`, `pytest` or other scripts from the repository inside the API process**, because project test scripts are essentially project code that can contain arbitrary behavior. Verification is synchronously delegated to an independent trusted Runner via `AGENT_VERIFICATION_RUNNER_URL`:
 
@@ -393,13 +536,13 @@ The Runner returns:
 
 The current Runner adapter already implements request, timeout, authentication, result normalization and stage distinction; the actual execution isolation, dependency pre-installation, test environment images and CI credentials are the responsibility of the enterprise trusted Runner. This is an intentional security boundary, not a missing local shell execution feature.
 
-### 5. Example OS Isolation for the Agent Runtime
+#### 5. Example OS Isolation for the Agent Runtime
 
 `examples/agent-container/compose.yaml` provides an isolated runtime template: the container mounts only a single task worktree, never the main project directory, parent directories, the host home or the Docker Socket; the container rootfs is read-only, runs as a non-root user, drops all capabilities, and limits the process count, CPU and memory. The README in that directory explains the network egress policy and running conditions.
 
 This step is the key to preventing agents from bypassing the SDK. The SDK write guard, file leases and real-time monitoring can only constrain cooperative tool calls; to prevent host-level bypass writes, the container mounts and OS permissions must make the main workspace simply invisible to the agent. Production should also restrict the agent's network egress via a Kubernetes NetworkPolicy, a controlled egress gateway or host firewall.
 
-### 6. New Safety Hooks for Agent Integration
+#### 6. New Safety Hooks for Agent Integration
 
 ```js
 // Each file's every atomic write acquires its own lease; withWriteLease releases it in finally.
@@ -432,11 +575,11 @@ Safety endpoints:
 
 **Important boundary:** semantic audit requires `LLM_AUTO_ANALYZE=true` and a configured model API Key; if enabled but the model is unavailable, safety tasks enter the audit-failure block. When disabled, this is explicitly displayed as not configured, and the process must rely on human review and automated tests; it never claims the model completed the audit. SDK Hooks are a cooperative protocol, not OS-level mandatory access control. If the Agent can still reach the main workspace, a host Shell, the Docker Socket or other uncontrolled file write channels, it can bypass the SDK. Production must mount only the task worktree into the Agent container and block main-workspace write permissions through filesystem permissions/container mount isolation; the main-workspace watcher serves only as a second bypass-detection layer and cannot replace permission isolation.
 
-### 7. Current Deployment Topology Boundary
+#### 7. Current Deployment Topology Boundary
 
 In the current version, task state is persisted as atomic JSON files, and file leases use a single-process in-memory index with synchronous disk writes; it is suited for a **single AgentSteward API instance managing one or more projects**. Do not mount the same workspace directly to multiple independent API replicas and expect leases to auto-mutually-exclude across nodes. A production high-availability deployment should first upgrade leases to Redis/database atomic conditional writes (with fencing tokens), migrate task state to a transactional database, replicate audit logs asynchronously to remote WORM storage, and only then enable multiple replicas. The current version makes no claim of cross-instance distributed locking.
 
-## 2. Platform Core Capabilities and Engineering Boundaries
+### 2. Platform Core Capabilities and Engineering Boundaries (v1.3 baseline)
 
 This round, on top of v1.3, further strengthens the Dashboard's real-time situation semantics and multi-agent runtime: the activity pulse is counted by platform receive time, so long-running Spans are not wrongly excluded at their end; the current file carried by an online Agent heartbeat directly enters the architecture highlight; the final task state aggregates the latest received state. Workspace path validation rejects both cross-platform POSIX/Windows absolute paths and out-of-bounds paths; the data directory, imported sources and event logs adopt stricter local file permissions.
 
@@ -455,9 +598,9 @@ This round, on top of v1.3, further strengthens the Dashboard's real-time situat
 | Persistence | Project event JSONL logs, test and SARIF result recovery, quality policy files | Single-node local persistence; production advised to migrate to PostgreSQL/ClickHouse |
 | Engineering security | Agent Token, constant-time comparison, CORS/WS Origin validation, path whitelist, hidden file protection, request limits | The admin API has no built-in user auth/RBAC yet; production must enable SSO/RBAC behind a reverse proxy |
 
-## 3. Dashboard Information Architecture
+### 3. Dashboard Information Architecture
 
-### 2.1 Top Situation Metrics
+#### Top Situation Metrics
 
 - Logical modules: the number of top-level logical modules and identifiable semantic symbols in the current codebase.
 - Code scale: the number of manageable files and counted lines.
@@ -466,17 +609,17 @@ This round, on top of v1.3, further strengthens the Dashboard's real-time situat
 - Collaboration chains: the number of task execution chains with a traceId recently.
 - Quality risks: high/medium-risk items after merging built-in rules and external SARIF.
 
-### 2.2 Code Structure and Changes
+#### Code Structure and Changes
 
 The module map forms the logical structure by directory. Each module carries the file count, LOC, symbol count, dependent modules and the currently active files. Selecting a module allows browsing files; selecting an activity event shows the corresponding Diff, line numbers, Agent, task, tool, change intent and risk analysis on the right.
 
 Filesystem events are the source of truth for "what actually changed on disk"; Agent events are the context source for "who is executing what task". The two are auto-associated only when a unique Agent candidate exists for the same project, the same file and within a 15-second window; when multiple Agents hit simultaneously it is marked `ambiguous`, and responsibility is never guessed.
 
-### 2.3 Multi-Agent Trace
+#### Multi-Agent Trace
 
 It is recommended to treat one user request/software requirement as one Trace, and Agent Runs, Planner/Coder/Reviewer/Test Runner, tool invocations and key file operations as Spans. Child Agents inherit `traceId` and record the invocation relationship via `parentSpanId`. The Dashboard shows the Span tree, Agent count, execution time and failure status.
 
-### 2.4 Quality Gate
+#### Quality Gate
 
 Quality conclusions are aggregated:
 
@@ -487,11 +630,11 @@ Quality conclusions are aggregated:
 
 **The gate is only a decision interface; it never automatically blocks commits or deployments.** CI/CD should request `/api/quality/gate/evaluate` before merging or releasing and decide whether to pass based on `gate.status`.
 
-## 4. Startup and Deployment
+### 4. Startup and Deployment
 
 Requires Node.js 20+ and npm.
 
-### 3.1 Local Development
+#### Local Development
 
 ```bash
 cp .env.example .env
@@ -510,7 +653,7 @@ Development addresses:
 
 Local development mode registers directories accessible to the backend process by default. Registering a server-side directory means the backend process can read the code files under that path that it has permission to read; register only trusted workspaces.
 
-### 3.2 Docker Deployment
+#### Docker Deployment
 
 ```bash
 cp .env.example .env
@@ -529,35 +672,35 @@ Access <http://localhost:4174>. The in-container workspace is mounted at `/works
 
 If external access is provided via Nginx/Traefik: do not expose the default open mode directly to the public internet; before public deployment explicitly enable `AUTH_MODE=token` and configure TLS, OIDC/SSO, RBAC, and access logs on the reverse proxy, and add the proxy domain to `CORS_ORIGINS`. In the default open mode, the admin API and Agent report Tokens are not validated; enabling `AUTH_MODE=token` uniformly validates the server-side token.
 
-## Console Access and Model Connection (2.16.0)
+#### Console Access and Model Connection (2.16.0)
 
 - Default `AUTH_MODE=open`: all Dashboard pages and platform admin APIs can be opened and operated directly, with no admin token popup.
 - To enable admin API token validation in shared/public environments, set `AUTH_MODE=token` and configure `ADMIN_API_TOKEN`. For this round's development and testing, keeping the default open mode is recommended.
 - In the default open mode, Agent/OTLP reporting also needs no Token, making it easy to verify the collection pipeline directly; after setting `AUTH_MODE=token`, token validation is uniformly enabled for the admin API and Agent/OTLP reporting.
 - The model Base URL supports both `http://` and `https://`, connecting to local and intranet model services; whether an API Key is needed is decided by the model service itself.
 
-## 5. Registering a Codebase
+### 5. Registering a Codebase
 
-### 4.1 Local Directory Selection
+#### Local Directory Selection
 
 In the console click "Register codebase" → "Browse local folder" and select the code repository through the system folder picker. The browser uploads the source and config files in the selected directory as a platform-managed workspace copy, after which the platform performs architecture parsing and continuous monitoring. To avoid uploading build artifacts and dependency caches, `.git`, `node_modules`, `dist`, `build`, hidden directories and so on are excluded; a single import is limited to 2,500 files and 100 MB.
 
 **Important boundary:** the browser security model does not allow a web page to hand the absolute path of the user's computer directly to a remote service process, nor can it let a remote backend directly watch the original directory on the user's computer. Therefore the browser-picked mode monitors the uploaded copy and never auto-syncs subsequent local changes. If continuous watching of the original directory is required, mount the code repository on the host where the AgentSteward service runs and configure `WORKSPACE_ROOTS`; the server-side management mode is intended for deployment admins only and does not expose manual path input in the regular registration UI.
 
-### 4.2 Browser Directory Import
+#### Browser Directory Import
 
 After clicking "Browse local folder", select the repository with the system directory picker; the frontend first shows the filtered results, then uploads the relative paths and file contents into the platform workspace. Current limits: at most 2,500 files, 2 MiB per file, 100 MiB total. Files exceeding the limits, hidden directories, dependency caches and build artifacts are excluded at selection time; the server also re-enforces the file-count, per-file-size and total-size limits. The platform monitors the uploaded copy and does not auto-sync subsequent changes on the original computer.
 
-## 6. Agent Integration
+### 6. Agent Integration
 
 The platform does not require LangGraph, AutoGen, CrewAI, the OpenAI Agents SDK or a custom Runtime to use one framework. It is recommended to encapsulate collection in the unified Hook/Middleware layer of the Agent Runtime instead of having each Agent business logic implement it individually.
 
-### 5.1 Standard Event API
+#### Standard Event API
 
 `POST /api/agent/events`
 
 ```http
-Authorization: Bearer <AGENT...N> (only required when `AUTH_MODE=token`)
+Authorization: Bearer <token> (only required when `AUTH_MODE=token`)
 Content-Type: application/json
 ```
 
@@ -579,13 +722,13 @@ Content-Type: application/json
   "lineStart": 42,
   "lineEnd": 68,
   "summary": "Extract token validation logic",
-  "diff": "@@ -42,3 +42,8 @@\\n- old code\\n+ new code"
+  "diff": "@@ -42,3 +42,8 @@\n- old code\n+ new code"
 }
 ```
 
 It is recommended to report at nodes such as task start, tool invocation, file write, Patch application, code commit, test start/end and task end. The heartbeat endpoint is `POST /api/agent/heartbeat`, recommended every 10–20 seconds.
 
-### 5.2 Node.js Integration SDK
+#### Node.js Integration SDK
 
 The example is in `examples/agent-hook/agentStewardClient.mjs`, has no third-party dependencies and supports:
 
@@ -623,14 +766,14 @@ await monitor.withSpan('implement-feature', async (context) => {
 
 `withSpan()` in the SDK is a convenient lightweight event wrapper. If the runtime environment already has an OpenTelemetry SDK, it is recommended to attach `agentsteward.project_id`, `agentsteward.agent_id`, `agentsteward.team_id`, `agentsteward.task_id` and other resource/Span attributes directly to OTEL Spans, and send them through an OTLP exporter.
 
-## 8. OpenTelemetry Trace Integration
+### 8. OpenTelemetry Trace Integration
 
 Receive endpoints:
 
 - `POST /api/otel/v1/traces`
 - Compatible alias: `POST /v1/traces`
 
-Uses the OTLP/HTTP JSON format; the Header still needs `Authorization: Bearer <AGENT...N>` (only required when `AUTH_MODE=token`). Provide at least the project ID in Resource or Span attributes:
+Uses the OTLP/HTTP JSON format; the Header still needs `Authorization: Bearer <token>` (only required when `AUTH_MODE=token`). Provide at least the project ID in Resource or Span attributes:
 
 - `agentsteward.project_id`
 - `agentsteward.agent_id`
@@ -641,9 +784,9 @@ Uses the OTLP/HTTP JSON format; the Header still needs `Authorization: Bearer <A
 
 The platform converts OTLP Traces into unified Span records, preserving `traceId`, `spanId`, `parentSpanId`, status, time and duration. The current version only receives Traces; Metrics/Logs are not yet implemented as a full OTLP Collector.
 
-## 9. Test and SARIF Quality Data
+### 9. Test and SARIF Quality Data
 
-### 7.1 Test Result Reporting
+#### Test Result Reporting
 
 `POST /api/quality/results`, requires the Agent Token:
 
@@ -666,7 +809,7 @@ The platform converts OTLP Traces into unified Span records, preserving `traceId
 }
 ```
 
-### 7.2 SARIF 2.1.0 Import
+#### SARIF 2.1.0 Import
 
 `POST /api/quality/sarif`, requires the Agent Token:
 
@@ -683,7 +826,7 @@ The platform converts OTLP Traces into unified Span records, preserving `traceId
 
 CI can upload the SARIF file content after Semgrep/CodeQL/ESLint scans finish. The platform unifies error→high, warning→medium, note→low, recording the rule ID, scanner, file location and problem description. An uploaded external scan report replaces the previous SARIF snapshot of that project; it is recommended that each CI scan upload once in full.
 
-### 7.3 CI/CD Gate Invocation
+#### CI/CD Gate Invocation
 
 - `GET /api/quality/policy?projectId=...`
 - `PUT /api/quality/policy`: configures the project policy.
@@ -691,7 +834,7 @@ CI can upload the SARIF file content after Semgrep/CodeQL/ESLint scans finish. T
 
 Policy fields: `blockOnHigh`, `maxMedium`, `requireTests`, `minCoverage`. The gate result `status` is `passed`, `warning` or `failed`; CI/CD should map `failed` to a merge/release failure.
 
-## 10. API List
+### 10. API List
 
 | Method | Path | Purpose | Agent Token |
 |---|---|---|---|
@@ -716,7 +859,7 @@ Policy fields: `blockOnHigh`, `maxMedium`, `requireTests`, `minCoverage`. The ga
 | GET | `/api/integration` | Integration protocol description | No |
 | WS | `/ws` | Real-time event push | Currently restricted by Origin; requires reverse proxy protection |
 
-## 11. Local Verification and Limitations
+### 11. Local Verification and Limitations
 
 ```bash
 npm run check
@@ -730,13 +873,11 @@ The current project is a single-machine-runnable security governance prototype; 
 
 **Important security boundary:** the current version has no built-in admin login/RBAC. Do not expose the admin API directly to the public internet; bind it to localhost or place it behind a reverse proxy with SSO/RBAC. Agent report Tokens should use random strong keys and be isolated per environment; automatic AI review sends redacted Diffs/limited source snippets to the configured model vendor, so the code data egress policy must be confirmed before deployment.
 
----
-
-## v1.6: Task Pre-Planning, Feature Asset List and Historical Regression Memory
+### v1.6: Task Pre-Planning, Feature Asset List and Historical Regression Memory
 
 v1.6, on top of the existing isolated Worktree, Git safety snapshots, drift audit, human approval and recovery candidates, adds the task-driven engineering governance pipeline of "task intake — planning — impact analysis — controlled execution — regression verification — actual integration".
 
-### 1. Task Intake and Code-Block-Level Development Plan
+#### 1. Task Intake and Code-Block-Level Development Plan
 
 After receiving a development task, the Agent must first call `POST /api/agent/tasks/intake`, providing `projectId`, `agentId`, `description` and `acceptanceCriteria`. The plan is subsequently read via `GET /api/agent/tasks?projectId=...` with the Agent Token; the task plan list is no longer open to anonymous browsers, and reading from the console requires the Admin Token. The platform combines the existing code architecture, file/symbol index, import dependencies, feature profiles, historical test cases and redaction-protected source snippets, calling the configured OpenAI-compatible model to generate a structured plan.
 
@@ -750,13 +891,13 @@ The plan contains:
 
 Every plan file must list at least one named code block; every file write progress reported by the Agent must also name the corresponding symbol/code block, otherwise it is treated as an unauditable plan deviation and the task is frozen. Existing files and code symbols in the model plan are validated against the real-time architecture index. If the model is unavailable, the system generates a low-confidence structural candidate plan; such plans cannot be approved by default and must either have code block evidence supplemented by the Agent or be explicitly accepted by an admin with the reason recorded.
 
-### 2. Platform Impact Analysis and Approval
+#### 2. Platform Impact Analysis and Approval
 
 Based on feature profiles and historical test mapping, the platform computes directly affected features, dependency impact, feature changes, risk level and regression coverage. Only after the plan is approved is an isolated Worktree created by reusing the existing safety task module. The Agent can only work within the approved file scope and must pass file-level write leases and pre-write safety checks.
 
 During development, file/code block progress reports from the Agent are continuously received while the Worktree file watcher catches unplanned file changes as a fallback. Unplanned files, unplanned symbols or semantic drift trigger a freeze and return a pause signal to the Agent orchestrator.
 
-### 3. Feature List and Historical Test Library
+#### 3. Feature List and Historical Test Library
 
 The feature list is a business behavior asset, not a simple directory listing. On the first scan the platform creates candidate feature domains per code module with the status "pending business confirmation"; subsequently added code modules are incrementally discovered and added to the candidate list, and auto-discovered domains can be supplemented with new files/symbols but never overwrite human-maintained business profiles. Engineering owners can maintain the feature name, business behavior description, responsible module, associated files, key symbols and acceptance criteria. Every edit produces version history.
 
@@ -764,7 +905,7 @@ Historical test cases can be associated with one or more features, recording the
 
 A full-feature evaluation creates an immutable version snapshot and a temporary detached Worktree, and hands historical test cases to the Runner grouped by safe commands. The Runner can locate a single test in the project's test framework via `selector` and returns both aggregate results and per-case results. Without per-case evidence, the platform records only aggregate results and never fabricates that every feature passed.
 
-### 4. Feature List Updated Only After Actual Merge
+#### 4. Feature List Updated Only After Actual Merge
 
 Two states need to be distinguished:
 
@@ -773,7 +914,7 @@ Two states need to be distinguished:
 
 Only the second state applies the feature list change proposals carried by the task and marks the task "verified and actually merged". This prevents features that have not really entered the target version from appearing early in the formal list.
 
-### 5. New APIs
+#### 5. New APIs
 
 | API | Purpose | Permission |
 |---|---|---|
@@ -791,7 +932,7 @@ Only the second state applies the feature list change proposals carried by the t
 | `POST /api/safety/tasks/:taskId/confirm-integrated` | Verifies the PR actually merged and applies the feature list changes | Admin Token |
 | `POST /api/safety/tasks/:taskId/thaw` | Unfreezes after human alert confirmation and syncs the task planning state | Admin Token |
 
-### 6. Agent SDK Usage Example
+#### 6. Agent SDK Usage Example
 
 ```js
 import { AgentStewardClient } from './agentStewardClient.mjs';
@@ -836,17 +977,17 @@ await scope.reportTaskProgress({
 // You must still use withWriteLease() and run the guard for every file before the actual write.
 ```
 
-### 7. Deployment Prerequisites
+#### 7. Deployment Prerequisites
 
 Besides v1.5's safety requirements, task planning additionally needs: a configured model service with automatic analysis enabled (otherwise only low-confidence structural candidates are generated); a configured independent trusted Runner; candidate feature domains from auto-discovery confirmed manually first; and historical tests recorded for key business features with feature–test mappings established. The feature list and test library are business assets accumulated over time; the first scan cannot automatically understand every business behavior.
 
 More Runner request/response fields and per-test-case result examples are in `examples/verification-runner/README.md`.
 
-## 1.7: Function-Level Impact Graph and Regression Propagation Analysis
+### v1.7: Function-Level Impact Graph and Regression Propagation Analysis
 
 v1.7, on top of task pre-planning, the feature list, historical regression memory and the secure development workflow, adds function/method-level change impact analysis, letting the platform propagate tracking from code modification points to callers, dependent files, feature assets and historical test cases.
 
-### 1. TypeScript Compiler API Call Graph
+#### 1. TypeScript Compiler API Call Graph
 
 - Establish stable symbol identities for functions, classes, interfaces, class methods and class-property arrow functions (`relative/path.ts#Class.method`), recording code location, type and export attributes.
 - Use the TypeScript TypeChecker to resolve direct calls, constructor calls and cross-file import aliases, forming `caller -> callee` call edges.
@@ -854,7 +995,7 @@ v1.7, on top of task pre-planning, the feature list, historical regression memor
 - Merge the module import relationships resolved by the Compiler API into the file dependency graph, keeping module architecture, file dependencies and the function call graph consistent.
 - Never execute project code; explicitly report uncertainty for behavior that static analysis cannot prove, such as dynamic dispatch, reflection, dependency injection, plugin registration and string routes.
 
-### 2. Change Propagation and Risk Assessment
+#### 2. Change Propagation and Risk Assessment
 
 - Given input files, symbols or plan code blocks, identify the changed symbols and their direct/indirect callers, with a default maximum propagation depth of 6 hops.
 - Trace potentially affected files in reverse along file import relationships and map them to human-maintained feature profiles.
@@ -862,7 +1003,7 @@ v1.7, on top of task pre-planning, the feature list, historical regression memor
 - For plan symbols that cannot be resolved, fall back conservatively to the file level and raise the risk level, so "symbol not found" is never misread as "no impact".
 - Produce risk explanations and regression coverage for public export changes, wide caller impact, missing feature tests, unresolved call sites and index degradation.
 
-### 3. Task Pre-Planning Context Enhancement
+#### 3. Task Pre-Planning Context Enhancement
 
 When a task arrives, the platform first performs candidate retrieval of existing files/symbols against the requirement text, trims the call graph and file dependency subgraph around the candidate files, and then provides the LLM with:
 
@@ -873,31 +1014,31 @@ When a task arrives, the platform first performs candidate retrieval of existing
 
 Plans proposed by the model still need source-symbol verification, impact analysis and human approval; the candidate impact preview cannot be directly treated as the final plan or proof of safety.
 
-### 4. API and Dashboard
+#### 4. API and Dashboard
 
 - `POST /api/impact/analyze`: admin runs impact analysis on the specified files or symbols, returning affected functions, files, features, tests, risks and the propagation graph.
 - The task planning page shows direct/indirect callers, affected features, historical tests and analysis degradation hints.
 - The "Feature-Level Code Impact Graph" workbench provides file/symbol selection, impact propagation chains, affected files, risks and coverage gap display.
 - The Agent task planning model context gains `likelyImpactPreview`, allowing the preliminary regression scope to be referenced before generating the formal plan.
 
-### 5. Analysis Boundaries and Launch Recommendations
+#### 5. Analysis Boundaries and Launch Recommendations
 
 The current high-confidence function call graph mainly covers JavaScript/TypeScript/JSX/TSX; other languages temporarily build lower-confidence structural graphs through lightweight symbol/import rules. Dynamic language features and runtime injection cannot be proven safe by a static call graph alone. Production use should progressively add native AST/LSP/compiler indexing for Python/Java/Go/Rust and other languages, and combine static analysis with test coverage, runtime Traces, API contract tests and human confirmation.
 
 Large repositories have an index cap of 1,200 JS/TS files, and graph responses plus model context use bounded trimming; beyond the cap the platform explicitly degrades rather than disguising a partial index as a full graph. CI is recommended to periodically generate full index snapshots for the main branch and treat graph coverage/unresolved-call rate as quality metrics.
 
-## 1.8: Type and Data Contract Reference Graph, Integrity Gate
+### v1.8: Type and Data Contract Reference Graph, Integrity Gate
 
 v1.8 adds an independent symbol reference relationship layer on top of the function call propagation graph. This way, when a public interface, type alias, enum, property, config constant or Schema changes, the downstream code and feature tests that depend on these contracts can be tracked even when no function call occurs.
 
-### 1. Symbol Node Expansion
+#### 1. Symbol Node Expansion
 
 - Besides functions, classes and methods, the call graph nodes further index `interface`, `type`, `enum`, enum members, properties, module-level constants/variables and class property functions.
 - Generate scoped stable identifiers for nested function helper code, for example `src/service.ts#UserService.load.normalize`, avoiding ID collisions among local functions with the same name in different methods.
 - Plain local variables are not global cross-function nodes; local function helper code can be a scoped code block node, but is never incorrectly marked as a public export.
 - Visibility of public exports and class/interface members is judged separately; `private` / `protected` members in exported classes and local declarations inside method bodies are never misidentified as public API.
 
-### 2. Two-Layer Dependency Relationships
+#### 2. Two-Layer Dependency Relationships
 
 - `callGraph.edges` keeps statically resolvable function calls and constructor calls, direction `caller -> callee`.
 - `callGraph.referenceEdges` separately records symbol references for types, interfaces, enums, enum members, properties, constants and so on, direction likewise `referencer -> referenced symbol`.
@@ -905,7 +1046,7 @@ v1.8 adds an independent symbol reference relationship layer on top of the funct
 - Impact analysis starts from the changed symbol and traverses both call edges and reference edges in reverse, counting direct/indirect callers and direct/indirect contract referencers separately, then maps feature profiles, files and historical tests.
 - When a public type, interface, enum, constant or property is hit with downstream references, it is marked high risk and requires contract compatibility, serialization, API and historical regression tests.
 
-### 3. Index Boundaries and Integrity Protection
+#### 3. Index Boundaries and Integrity Protection
 
 - The TypeScript Compiler API analyzes only the repository source files in the project scan list; declaration files under `node_modules` are never mistaken for the repository's own code nodes.
 - External dependency calls and genuinely unresolvable call sites are counted separately, avoiding all third-party library calls being misreported as dynamic resolution failures.
@@ -913,17 +1054,17 @@ v1.8 adds an independent symbol reference relationship layer on top of the funct
 - The task planning model uses a local subgraph around the task files, marked `contextTruncated`; the local preview only assists planning, and final task approval re-analyzes with the project's complete index.
 - Dynamic dispatch, reflection, dependency injection, runtime registration, string routes, runtime monkey patching and compile macros may still exceed static indexing capabilities; the platform keeps the blind-spot hints and relies on runtime Traces, contract tests and human review for supplementary evidence.
 
-### 4. Dashboard and Task Planning
+#### 4. Dashboard and Task Planning
 
 - The impact graph shows call relationship edges, contract reference edges, file dependency edges, affected features and historical regression cases.
 - The task plan shows direct/indirect callers and type/contract referencers, distinguishing `contract-reference-impact` from ordinary file dependency impact.
 - The health endpoint version updates to `1.8.0` (this version's capability baseline), and the capability list adds `contractReferenceGraph` and `typeAndConstantImpact`.
 
-### 5. Verification
+#### 5. Verification
 
 This version adds Compiler API integration tests covering tsconfig path aliases, class method calls, public interface/type/enum/constant references, local helper function export identification, and propagation from contract changes to business features and historical tests. The full tests still need to run in an environment with the project dependencies installed; without packages such as `chokidar`, tests involving the real directory watching module cannot load due to missing dependencies.
 
-## 1.9: Impact-Scope Evidence Refinement and Analysis Noise Governance
+### v1.9: Impact-Scope Evidence Refinement and Analysis Noise Governance
 
 v1.9, based on v1.8's call graph and contract reference graph, further improves index quality and task-level risk evidence:
 
@@ -934,6 +1075,12 @@ v1.9, based on v1.8's call graph and contract reference graph, further improves 
 - Unresolved call evidence itself also has an explicit count cap; once the cap is reached, the index is marked incomplete and triggers high risk, and task context trimming also checks whether relevant call sites got truncated.
 - If the graph is truncated, a plan symbol cannot be located, or the parser is unavailable, a risk is still explicitly produced; an empty static analysis result is never treated as zero-impact proof.
 
-### Verification Notes
+#### Verification Notes
 
 New regression tests cover plain local variable exclusion, local function block retention, unresolved call site filtering by impact scope, and dynamic calls in unrelated modules not inflating the current task's risk. The static call graph remains bounded static evidence and does not replace runtime tracing, testing and human approval.
+
+---
+
+## License
+
+© 2026 shanhenianyuan. License TBD — see repository settings.
