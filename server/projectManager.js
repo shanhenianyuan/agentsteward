@@ -1072,6 +1072,10 @@ export class ProjectManager {
           this.indexCache.set(project.id, indexed);
           try { await this.persistIndexCache(project, indexed); }
           catch (error) { this.logger.warn(`[index:${project.id}] 索引已就绪，但缓存持久化失败：${String(error?.message || error).slice(0, 300)}`); }
+          if ((this.codeRevisions.get(project.id) || 0) !== activeRevision) {
+            if (this.indexCache.get(project.id) === indexed) this.indexCache.delete(project.id);
+            continue;
+          }
           this.setIndexState(project.id, {
             revision: activeRevision, status: 'ready', stage: '代码索引已就绪', progress: 100,
             filesIndexed: architecture.files.length, totalFiles: architecture.files.length,
@@ -1225,7 +1229,7 @@ export class ProjectManager {
     onProgress({ stage: '并行解析源码与代码符号', progress: 8, filesIndexed: 0, totalFiles: records.length, modules: inventory.modules.length, dependencyEdges: 0 });
     const fingerprintFiles = new Map();
     const moduleMap = new Map();
-    const sourceSnapshot = this.snapshots.get(project.id) || new Map();
+    const sourceSnapshot = new Map(this.snapshots.get(project.id) || []);
     const previousParseCache = this.fileParseCache.get(project.id) || new Map();
     const nextParseCache = new Map();
     let lines = 0;

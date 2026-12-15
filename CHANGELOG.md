@@ -1,37 +1,37 @@
 # Changelog
 
-## v2.16.0 — 渐进式代码架构解析与图谱工作台
+## v2.16.0 — Incremental code architecture parsing and graph workbench
 
-- 上传接口在项目持久化后直接返回目录级架构预览；前端立即切换到代码解析工作台，不再等待完整 AST、调用图和质量基线完成后才显示项目结构。
-- 新增 `GET /api/projects/:id/architecture-preview` 与 `project.architecture.preview` WebSocket 事件，目录盘点、模块依赖和符号/调用图分阶段更新。
-- 新工作台展示实时解析阶段、百分比、文件计数、模块数、代码行数、符号数、AST 覆盖、缓存命中和语法诊断；解析错误在工作台内呈现，不覆盖已显示图谱。
-- 接入 Cytoscape.js 3.35.x（MIT）作为首次架构工作台的网络图渲染器，支持画布拖拽、缩放、适配全图、节点选择及上下游邻域聚焦。
-- 并行解析源码，默认 8 个 worker（可通过 `CODE_PARSE_CONCURRENCY` 配置，限制 2–12）；解析输入优先复用 watcher 快照，避免导入后重复顺序读取文件。
-- 新增逐文件 SHA-256 解析缓存；增量索引只重解析内容发生变化的文件，并自然移除已删除文件的旧缓存项。
-- 修复索引阶段进度从 AST 解析跳转至模块依赖构建时的数值倒退；首次目录预览保留真实行数。
-- 明确 Tree-sitter 多语言语法解析与 SCIP 语义索引作为后续插件化接入目标；本版本并未声称已启用这些语言索引器。GitNexus 未直接打包，避免把其 PolyForm Noncommercial 许可带入产品依赖。
-- 验证边界：服务端语法和静态链路检查执行；完整依赖安装/生产构建受当前环境 npm 安装超时影响，需在标准部署环境执行 `npm install && npm run check && npm test && npm run build`。
+- The upload API now returns a directory-level architecture preview directly after the project is persisted; the frontend immediately switches to the code parsing workbench instead of waiting for the full AST, call graph and quality baseline to complete before showing the project structure.
+- Added the `GET /api/projects/:id/architecture-preview` endpoint and the `project.architecture.preview` WebSocket event; directory inventory, module dependencies and the symbol/call graph update in stages.
+- The new workbench shows the live parsing stage, percentage, file count, module count, lines of code, symbol count, AST coverage, cache hits and syntax diagnostics; parse errors are surfaced inside the workbench and do not overwrite the graph already displayed.
+- Integrated Cytoscape.js 3.35.x (MIT) as the network-graph renderer for the first architecture workbench, supporting canvas panning, zooming, fit-to-view, node selection and up/downstream neighborhood focus.
+- Sources are parsed in parallel with 8 workers by default (configurable via `CODE_PARSE_CONCURRENCY`, limited to 2-12); parsing input reuses the watcher snapshot when available instead of re-reading every file sequentially after import.
+- Added a per-file SHA-256 parse cache; incremental indexing re-parses only files whose content changed and naturally evicts stale cache entries for deleted files.
+- Fixed the index-stage progress value regressing when moving from AST parsing to module-dependency building; the first directory preview retains the real line counts.
+- Clarified that Tree-sitter multi-language syntax parsing and SCIP semantic indexing are targets for future plugin-based integration; this release does not claim these language indexers are enabled. GitNexus is not bundled directly, to avoid bringing its PolyForm Noncommercial license into the product dependencies.
+- Verification boundary: server-side syntax and static-link checks were executed; full dependency installation/production build is affected by npm install timeouts in the current environment and must be run as `npm install && npm run check && npm test && npm run build` in a standard deployment environment.
 
-## v2.15.0 — 索引持久化、后台启动与增量刷新
+## v2.15.0 — Index persistence, background startup and incremental refresh
 
-- 新增压缩索引缓存：模块、文件、符号、依赖边及质量基线以 gzip 持久化，恢复前校验项目 ID、缓存结构和当前工作区 SHA-256 内容指纹；缓存失效时自动重新索引。
-- 移除已有项目 AST/质量全量扫描对 HTTP 服务启动监听的阻塞；服务可用后再调度项目索引，避免大型仓库逐个同步索引导致服务端口迟迟不可用。
-- 为跨项目索引增加全局并发限制，默认 `INDEX_CONCURRENCY=2`，支持 1–4 范围内配置。
-- 文件变更后将索引标记为 queued，并通过默认 900ms 防抖合并连续写入；索引运行期间检测到新 revision 时自动重试，避免将过期结果标记为 ready。
-- 前端 Dashboard 请求按项目索引周期隔离，避免项目切换/强制重试复用过期 Promise；对已加载项目，增量索引期间保留最后一份有效监控视图，并在顶部显示刷新阶段和进度。
-- 新增磁盘缓存恢复、缓存指纹失效、自动增量重建和跨项目并发限制测试。
-- 验证说明：`npm run check` 通过；`npm test` 190 项通过（当前受限测试环境使用临时 Chokidar/Diff 测试适配器）；`npm run build` 因环境缺少 Vite 未能执行，真实 OS 文件监听与浏览器端完整 E2E 仍需在安装项目依赖的部署环境验证。
+- Added a compressed index cache: modules, files, symbols, dependency edges and the quality baseline are persisted with gzip, and the project ID, cache structure and current workspace SHA-256 content fingerprint are verified before restore; when the cache is invalid the index is rebuilt automatically.
+- Removed the blocking of the HTTP service's startup listener by full AST/quality scans of existing projects; project indexing is scheduled after the service is available, so large repositories no longer leave the service port unavailable while being indexed one by one.
+- Added a global concurrency limit for cross-project indexing, defaulting to `INDEX_CONCURRENCY=2`, configurable within the 1-4 range.
+- File changes mark the index as queued, and consecutive writes are coalesced with a 900ms debounce by default; if a new revision is detected while indexing is running, it automatically retries so stale results are never marked ready.
+- Frontend Dashboard requests are scoped per project indexing cycle, avoiding project switches/forced retries reusing stale Promises; for already-loaded projects, the last valid monitoring view is retained during incremental indexing, with the refresh stage and progress shown at the top.
+- Added tests for disk-cache restore, cache-fingerprint invalidation, automatic incremental rebuild and cross-project concurrency limits.
+- Verification notes: `npm run check` passes; `npm test` passes 190 tests (temporary Chokidar/Diff test adapters are used in the current constrained test environment); `npm run build` could not run because Vite is missing from the environment, and real OS file watching plus full browser E2E still need to be verified in a deployment environment with the project dependencies installed.
 
-## v2.14.0 — 代码导入、索引状态机与真实模块拓扑端到端加固
+## v2.14.0 — Code import, index state machine and end-to-end hardening of real module topology
 
-- 将项目代码索引明确建模为 `idle → queued → indexing → ready/failed` 状态机；新增阶段、进度、文件计数、模块数、符号数、依赖边数和可恢复错误信息，并通过 `GET /api/projects/:id/index-status` 提供真实状态。
-- 新增 `POST /api/projects/:id/index` 作为显式启动/强制重试入口；前端轮询与 WebSocket 共用同一状态，只有索引 `ready` 后才拉取监控 Dashboard，索引失败展示服务端具体原因。
-- 上传/注册后台引导不再通过调用完整 Dashboard 聚合来判断索引是否成功，避免 Git、治理面板或其他附属模块失败被误报成代码索引失败。
-- 安全治理元数据初始化降级为非阻塞附属能力；其失败不会让已经落盘的项目导入接口返回失败，也不会挡住核心代码索引和实时监控页。
-- 质量基线扫描失败时保留真实文件清单、代码符号和模块拓扑，质量区单独显示不可用原因；单个源文件 AST 解析异常自动降级到启发式解析，避免一处异常使整个仓库无法打开。
-- 优化拓扑构建的路径查找和边去重，消除重复线性搜索；拓扑图直接绘制索引生成的模块依赖边，并显示真实依赖数量。无静态边时明确显示“未识别到静态依赖”，不伪造连线。
-- 修正错误页重试逻辑：索引已就绪但 Dashboard 聚合失败时只重新加载监控视图，不强制重新扫描整个仓库；WebSocket 收到 `ready` 事件时可直接触发 Dashboard 加载。
-- 新增质量基线故障隔离测试，并扩展导入、状态轮询、索引恢复、拓扑边和界面重试专项检查。
+- Modeled project code indexing explicitly as the `idle → queued → indexing → ready/failed` state machine; added stage, progress, file count, module count, symbol count, dependency-edge count and recoverable error information, exposed as real state via `GET /api/projects/:id/index-status`.
+- Added `POST /api/projects/:id/index` as the explicit start/forced-retry entry point; frontend polling and WebSocket share the same state, the monitoring Dashboard is fetched only after the index is `ready`, and failures show the specific server-side reason.
+- Upload/registration background bootstrap no longer determines index success by calling the full Dashboard aggregation, so failures in Git, the governance panel or other side modules are no longer misreported as code-index failures.
+- Safety-governance metadata initialization is downgraded to a non-blocking side capability; its failure neither makes the already-persisted project import API return failure nor blocks the core code index and live monitoring page.
+- When the quality-baseline scan fails, the real file inventory, code symbols and module topology are retained, and the quality area separately shows the unavailability reason; AST parse errors in a single source file degrade automatically to heuristic parsing so one anomaly does not make the whole repository unopenable.
+- Optimized path lookups and edge deduplication in topology building, eliminating repeated linear searches; the topology graph directly draws the module-dependency edges produced by the index and shows the real dependency count. When no static edges exist, it explicitly shows "no static dependencies recognized" instead of fabricating connections.
+- Fixed the error-page retry logic: when the index is ready but Dashboard aggregation failed, only the monitoring view is reloaded instead of forcing a full repository rescan; a WebSocket `ready` event can trigger Dashboard loading directly.
+- Added quality-baseline fault-isolation tests and extended specialized checks for import, status polling, index recovery, topology edges and UI retries.
 
 ## v2.13.0 — Upload-to-monitoring workflow repair
 
@@ -44,35 +44,35 @@
 - Removed the secondary project-list refresh from the upload navigation critical path; the upload response's project ID activates the monitoring page directly. The project list refreshes independently. Added tests for preserved paths, symbol indexing, extensionless file baselines and change events, shared indexing jobs, and empty imports.
 
 
-## 2.12.0 — 实时代码变更监督与代码块级风险防护
+## 2.12.0 — Live code-change supervision and code-block-level risk protection
 
-- 在每个隔离 Git Worktree 启动文件系统监听前，捕获整个有界工作树的前序文件内容快照（不仅限于批准路径），以便计划外路径变化也尽可能展示真实 Diff；对后续新增、修改和删除事件进行逐次前后版本比较。
-- 新增 JS/TS AST 与多语言启发式符号差异分析，识别函数、类、方法、接口、类型及模块级声明的新增、修改和删除。
-- 将代码块变更与批准计划对照，明确区分“计划内操作”“候选审查点”“操作不匹配”和“计划外代码块变化”，避免把候选点误认为已经批准。
-- 未计划的整个文件删除或导出符号删除升级为 critical 并自动冻结任务；任何公共导出符号删除（即使已列入计划）和导出签名变化均按高风险冻结，等待调用方兼容性核验；未计划的内部函数/类删除也会触发高风险冻结。
-- 记录脱敏后的源码行级 Diff 预览，Dashboard 通过独立变更查询接口展开真实新增/删除行，任务概览不重复携带大体积 Diff；不把完整文件正文写入审计账本，检测到 PEM 私钥内容时不生成 Diff 预览。
-- 新增 `GET /api/safety/changes`，供控制台和外部治理组件读取实时变更记录；健康检查报告新能力标志。
-- 限制前序快照规模（单文件 2 MiB、总计 64 MiB、最多 2,500 个文件），二进制或缺失基线的文件不伪造符号删除结论，并明确标注基线不足。
-- 新增 21 项专项单元测试，覆盖批准修改、误删导出函数、计划内删除、候选审查点、导出签名变更、整文件删除、Python 公共函数删除和基线缺失等边界。
-- 说明：当前监听是文件系统写入后的近实时观测与冻结；要在首次写入前实现原子级阻止，仍需 Agent 写入 Hook/工具网关对接，不能把事后监听表述成操作系统级拦截。
+- Before starting file-system watching on each isolated Git Worktree, capture a prior-content snapshot of the entire bounded worktree (not just the approved paths), so unplanned path changes also show a real Diff as far as possible; each subsequent add, modify and delete event is compared between its before/after versions.
+- Added JS/TS AST and multi-language heuristic symbol-diff analysis that identifies added, modified and deleted functions, classes, methods, interfaces, types and module-level declarations.
+- Code-block changes are cross-checked against the approval plan and explicitly classified as "planned operation", "candidate review point", "operation mismatch" and "unplanned code-block change", so candidate points are never mistaken for already-approved ones.
+- Unplanned whole-file deletions or exported-symbol deletions escalate to critical and freeze the task automatically; any public exported-symbol deletion (even a planned one) and any export-signature change freeze as high risk pending caller-compatibility verification; unplanned deletions of internal functions/classes also trigger a high-risk freeze.
+- Record redacted line-level Diff previews of source code; the Dashboard expands the real added/deleted lines through a dedicated change-query API, so task overviews do not carry bulky Diffs; full file bodies are never written to the audit ledger, and no Diff preview is generated when PEM private-key content is detected.
+- Added `GET /api/safety/changes` for the console and external governance components to read live change records; the health check reports the new capability flag.
+- Bounded the prior-snapshot size (2 MiB per file, 64 MiB total, at most 2,500 files); files that are binary or lack a baseline never fabricate symbol-deletion conclusions and are explicitly flagged as baseline-insufficient.
+- Added 21 targeted unit tests covering edge cases such as approved modifications, accidental deletion of exported functions, planned deletions, candidate review points, export-signature changes, whole-file deletions, deletion of Python public functions and missing baselines.
+- Note: the current watching is near-real-time observation and freezing after file-system writes; atomic pre-write blocking would still require an Agent write Hook/tool-gateway integration, and post-hoc watching must not be described as OS-level interception.
 
 ## 2.11.0
-- Dashboard 默认开放访问：浏览页面、读取项目数据及使用平台管理 API 不再要求管理员令牌。
-- 管理 API 令牌改为显式可选：仅设置 `AUTH_MODE=token` 时启用。
-- 模型 Base URL 支持 HTTP/HTTPS，便于连接本地及内网模型服务；仍禁止 URL 内嵌账号密码和查询参数。
-- 移除任务列表为空时自动弹出管理员鉴权窗口的行为。
-- 保留 Agent 上报接口的服务间 Token，避免把平台页面免登录误解为外部 Agent 上报无需身份标识。
+- Dashboard access is open by default: browsing pages, reading project data and using the platform management API no longer require an admin token.
+- The management API token is now explicitly optional: it is enabled only when `AUTH_MODE=token` is set.
+- The model Base URL supports HTTP/HTTPS for connecting to local and intranet model services; embedding account credentials or query parameters in the URL remains forbidden.
+- Removed the behavior of automatically popping up the admin auth window when the task list is empty.
+- Kept the inter-service Token on the Agent report API, so the platform's login-free pages are not misread as external Agent reporting needing no identity.
 
-## 2.11.0 — AgentSteward 品牌升级与真实数据治理
+## 2.11.0 — AgentSteward brand upgrade and truthful data governance
 
-- 将产品、包名、Docker 服务/容器、SDK 示例、API 标识、事件属性和 Git 安全引用统一更名为 AgentSteward；移除旧产品标识。
-- 首次启动不再自动注册示例仓库；旧数据中识别到的内置 Demo 项目也不会进入项目列表。
-- 注册代码库改为系统文件夹选择器，前端预览筛选文件后上传为平台工作区副本；无需手动输入服务端路径。
-- 明确浏览器目录导入不会同步用户电脑后续文件变化；原目录实时监听需要由管理员挂载服务端工作区。
-- 目录导入支持最多 2,500 个文件、单文件 2 MiB、总量 100 MiB；服务端流式存储在达到总量上限时立即拒绝，避免先将超限请求整体缓存在内存。
-- 移除无数据场景下推算的默认健康指数；无功能/质量证据时显示 N/A，不能将证据缺失表现成 100 分。
-- Dashboard 无观测事件时显示真实空状态；页脚连接状态改为反映事件流实际连接状态。
-- 新增回归测试，验证不自动注册示例项目、Dashboard 指标来自当前仓库，以及无证据时不计算健康指数。
+- Renamed the product, package names, Docker services/containers, SDK examples, API identifiers, event attributes and Git security references uniformly to AgentSteward; removed the old product identity.
+- First startup no longer auto-registers a sample repository; built-in Demo projects detected in old data do not enter the project list either.
+- Repository registration now uses a system folder picker; the frontend previews and filters the files before uploading them as a copy into the platform workspace, with no need to manually enter a server-side path.
+- Clarified that browser directory import does not sync subsequent file changes on the user's machine; live watching of the original directory requires an admin to mount a server-side workspace.
+- Directory import supports at most 2,500 files, 2 MiB per file and 100 MiB total; server-side streaming storage rejects immediately once the total limit is reached, instead of first buffering the oversized request entirely in memory.
+- Removed the derived default health score for no-data scenarios; shows N/A when there is no feature/quality evidence, and missing evidence is never presented as a perfect score.
+- The Dashboard shows a real empty state when there are no observed events; the footer connection status now reflects the actual event-stream connection state.
+- Added regression tests verifying that sample projects are not auto-registered, Dashboard metrics come from the current repository, and the health score is not computed when there is no evidence.
 
 ## 2.9.0 — Continuous Health Governance Hardening
 
@@ -88,66 +88,66 @@
 - Hardened HMAC hex validation before constant-time signature comparison.
 - Added regression tests for state-only tampering, signature stripping, malformed signatures, stale proofs, debt reopening and scan status.
 
-## 2.7.0 — 功能完整性证明、运行时契约门禁与签名审计锚点
+## 2.7.0 — Feature integrity proofs, runtime contract gates and signed audit anchors
 
-### 功能完整性证明
-- 新增版本化功能契约，绑定业务验收标准、启用测试用例、运行环境/服务、证据有效期和候选 Commit。
-- 新增 Commit 绑定的功能完整性证明，关联候选 Git Commit、契约摘要、功能档案版本、Git Blob 源文件指纹、逐用例测试结果和运行时差分。
-- 证明记录必须与 `proof.generated` 审计事件精确关联；契约或功能档案变化后，旧证明保留为历史记录并明确失效，不得继续作为当前版本凭据。
-- 风险豁免改为逐条 `findingId` 确认；明确测试失败、运行时回归、Commit 不匹配、过期证据和源码指纹不完整均不可豁免。
+### Feature integrity proofs
+- Added versioned feature contracts binding business acceptance criteria, enabled test cases, runtime environment/services, evidence validity periods and candidate Commits.
+- Added Commit-bound feature integrity proofs linking the candidate Git Commit, contract digest, feature-profile version, Git Blob source-file fingerprints, per-case test results and runtime differentials.
+- Proof records must be exactly associated with the `proof.generated` audit event; after a contract or feature-profile change, old proofs are retained as history and explicitly invalidated, and must not continue to serve as credentials for the current version.
+- Risk waivers now require per-item confirmation by `findingId`; test failures, runtime regressions, Commit mismatches, stale evidence and incomplete source fingerprints are explicitly non-waivable.
 
-### 运行时契约门禁
-- 功能契约可独立设置 Span 错误率增幅、P95 延迟增幅和业务失败率增幅阈值。
-- 可要求应用显式上报 `agentsteward.outcome=success/failure`；缺少足够业务结果证据时进入人工复核，不会误认定为稳定。
-- 样本、候选 Commit、服务、环境、证据新鲜度、版本身份和延迟直方图完整性均参与门禁。
+### Runtime contract gates
+- Feature contracts can independently set thresholds for Span error-rate increase, P95 latency increase and business failure-rate increase.
+- Applications can be required to explicitly report `agentsteward.outcome=success/failure`; when sufficient business-outcome evidence is missing, the case enters manual review instead of being misclassified as stable.
+- Sample, candidate Commit, service, environment, evidence freshness, version identity and latency-histogram integrity all participate in the gate.
 
-### 审计账本加固
-- 审计事件支持 `AGENTSTEWARD_AUDIT_HMAC_KEY` 逐条 HMAC-SHA256 签名（密钥至少 32 字节）。
-- 新增独立账本头锚点 sidecar，检测事件尾部删除、账本截断、签名剥离和锚点回滚。
-- 发现篡改后校验操作不会重写锚点；契约和审批写操作继续 fail-closed。
-- 文件与锚点使用临时文件、fsync、权限收紧和原子重命名持久化。
+### Audit-ledger hardening
+- Audit events support per-entry HMAC-SHA256 signing with `AGENTSTEWARD_AUDIT_HMAC_KEY` (key at least 32 bytes).
+- Added an independent ledger-head anchor sidecar that detects tail-event deletion, ledger truncation, signature stripping and anchor rollback.
+- After tampering is detected, verification operations do not rewrite anchors; contract and approval write operations continue to fail closed.
+- Files and anchors are persisted with temp files, fsync, tightened permissions and atomic rename.
 
-### 验证
-- 新增运行时阈值阻断、业务结果强制埋点、HMAC 错误密钥、日志尾部截断、签名剥离和独立锚点删除测试。
-- 需要注意：HMAC 密钥丢失/变更会使已签名账本无法验证；本版本不提供自动密钥轮换。高等级部署应将密钥托管在 Secret Manager，并将锚点定期复制到外部不可变存储。
+### Verification
+- Added tests for runtime-threshold blocking, mandatory business-outcome instrumentation, wrong HMAC keys, log-tail truncation, signature stripping and independent-anchor deletion.
+- Note: a lost or changed HMAC key makes signed ledgers unverifiable; this release does not provide automatic key rotation. High-assurance deployments should host the key in a Secret Manager and periodically copy anchors to external immutable storage.
 
-## v2.5.0 — 智能回归治理可靠性与幂等增强
+## v2.5.0 — Smart regression governance reliability and idempotency enhancements
 
-### 新增与优化
-- 功能测试覆盖统计排除禁用/待实现用例，避免未验证草案虚增覆盖率。
-- 模型生成的多个测试草案通过 `draftId` 精确匹配；未匹配的草案保留规则生成结果。
-- 限制单次模型测试草案上下文规模，超出部分继续使用确定性规则草案。
-- 测试草案审批使用稳定测试用例 ID，支持重复请求和中途恢复，避免重复登记。
-- 修复建议只接受“较强/高度关联”证据；可能关联和证据不足时要求先人工根因调查。
-- 修复任务继承受影响功能已启用测试的白名单验证命令，支持 pytest 等非 Node 项目。
-- 修复建议重复审批返回已有任务，避免任务计划重复创建。
-- Dashboard 显示修复任务采用的验证命令，并根据证据强度控制建议入口。
-- 新增针对禁用测试覆盖、模型草案配对、重复审批、证据门槛和命令继承的专项测试。
+### Additions and improvements
+- Feature test-coverage statistics exclude disabled/not-yet-implemented cases, so unverified drafts no longer inflate coverage.
+- Multiple model-generated test drafts are matched precisely by `draftId`; unmatched drafts retain the rule-generated result.
+- Bounded the context size of a single model test-draft generation; anything beyond the limit continues with deterministic rule-based drafts.
+- Test-draft approval uses stable test-case IDs, supporting duplicate requests and mid-way recovery without duplicate registration.
+- Fix suggestions only accept "strong/highly related" evidence; for possible or insufficient evidence, manual root-cause investigation is required first.
+- Fix tasks inherit the allowlisted verification commands of the affected features' enabled tests, supporting non-Node projects such as pytest.
+- Re-approving a fix suggestion returns the existing task instead of creating duplicate task plans.
+- The Dashboard shows the verification command used by the fix task and gates the suggestion entry on evidence strength.
+- Added targeted tests for disabled-test coverage, model-draft pairing, duplicate approvals, evidence thresholds and command inheritance.
 
-### 安全边界
-- 生成的测试代码仍是待审核草案，不自动写仓库、不自动执行。
-- 任何新测试仍需隔离 Runner 精确逐用例通过和 Commit 绑定后才能启用。
-- 不将低置信度关联升级为自动修复；所有修复仍需人工批准并重新经过标准任务计划审批。
+### Security boundaries
+- Generated test code remains a draft awaiting review: it is never written to the repository or executed automatically.
+- Any new test still requires precise per-case passes in an isolated Runner and Commit binding before it can be enabled.
+- Low-confidence associations are never escalated into automatic fixes; all fixes still require human approval and must pass the standard task-plan approval again.
 
-## v2.4.0 — 智能测试生成、跨功能回归关联与受控修复
+## v2.4.0 — Intelligent test generation, cross-feature regression correlation and controlled fixes
 
-### 新增
-- 新增智能回归治理工作台，整合测试设计草案、跨功能异常关联分析和修复任务建议。
-- 基于任务影响功能、受影响符号、历史用例覆盖缺口和运行时差分异常生成测试设计草案。
-- 支持可选 OpenAI 兼容模型辅助完善测试前置条件、步骤、断言和代码草案；未配置模型时使用结构化规则生成。
-- 测试设计草案必须经过人工批准，批准后仅创建禁用的功能测试记录和独立测试实现任务，不会自动写入仓库或执行生成代码。
-- 新增可信 Runner 对禁用测试草案的显式单项验证入口；只有 Runner 返回精确 `testCaseId`、逐用例 `passed` 和 Git Commit 后，平台才允许人工启用测试。
-- 新增跨功能回归关联分析，融合静态功能影响、运行时嵌套 Span、候选 Commit、服务/环境一致性及历史测试逐用例失败。
-- 对多证据高度关联的明确回归，可冻结关联任务并生成严重预警，要求工程负责人确认。
-- 新增修复任务建议与人工审批流程；审批仅创建常规任务计划，继续复用既有隔离 Worktree、验证 Runner、人工审批和 Git 安全集成闭环。
-- 新增工程智能档案持久化存储和专项自动化测试。
+### Additions
+- Added a smart regression-governance workbench integrating test-design drafts, cross-feature anomaly-correlation analysis and fix-task suggestions.
+- Test-design drafts are generated from task-affected features, affected symbols, historical case-coverage gaps and runtime differential anomalies.
+- An optional OpenAI-compatible model can assist in refining test preconditions, steps, assertions and code drafts; without a configured model, structured rule-based generation is used.
+- Test-design drafts require human approval; approval only creates disabled feature-test records and separate test-implementation tasks, and never writes to the repository or executes generated code automatically.
+- Added an explicit per-item verification entry point where the trusted Runner validates disabled test drafts; the platform only allows manual test enablement after the Runner returns the exact `testCaseId`, per-case `passed` status and Git Commit.
+- Added cross-feature regression-correlation analysis combining static feature impact, runtime nested Spans, candidate Commits, service/environment consistency and historical per-case test failures.
+- Clear regressions highly correlated across multiple evidence sources can freeze the related tasks and raise a severe alert requiring engineering-owner confirmation.
+- Added fix-task suggestions with a human approval flow; approval only creates a regular task plan and reuses the existing closed loop of isolated Worktrees, verification Runner, human approval and Git security integration.
+- Added persistent storage for engineering intelligence profiles and dedicated automated tests.
 
-### 安全边界
-- 模型生成的测试代码始终是未执行草案，不会被平台直接写入或运行。
-- 测试用例默认禁用；未获得精确逐用例结果和对应 Commit 时不能启用。
-- 跨功能分析输出“关联程度”，不宣称形式化因果证明；低证据情况明确显示证据不足。
-- 修复建议必须人工审批，批准后仍需通过标准任务计划审批和安全开发流程，不自动创建安全工作树或移动主分支。
-- 对运行时关联证据不足的回归不猜测根因，也不会自动触发高置信度冻结。
+### Security boundaries
+- Model-generated test code is always an unexecuted draft and is never written or run directly by the platform.
+- Test cases are disabled by default; they cannot be enabled without precise per-case results and the corresponding Commit.
+- Cross-feature analysis outputs "correlation degree", not a formal causal proof; low-evidence situations explicitly show insufficient evidence.
+- Fix suggestions require human approval; after approval they still pass the standard task-plan approval and secure-development flows, and never auto-create secure worktrees or move the main branch.
+- Regressions without sufficient runtime-correlation evidence are not root-caused by guessing, and no high-confidence freeze is triggered automatically.
 
 ## 2.2.0
 

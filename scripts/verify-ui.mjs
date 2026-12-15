@@ -12,6 +12,9 @@ for (const diagnostic of source.parseDiagnostics) {
   process.stderr.write(`${file}:${position.line + 1}:${position.character + 1} ${message}\n`);
 }
 const checks = [
+  ['architecture visualizer is the default landing for an empty workspace', text.includes("useState('architecture')") && text.includes('function CodeArchitectureLanding') && text.includes('architecture-empty-visual') && text.includes('NO SOURCE CONNECTED')],
+  ['registered projects open architecture visualization by default', text.includes("activePage === 'architecture' && <CodeArchitecturePage") && text.includes('INTERACTIVE TOPOLOGY') && text.includes('ProjectArchitectureGraph')],
+  ['source inspector can display selected file content inside architecture workspace', text.includes('SOURCE INSPECTOR') && text.includes('fileContent') && text.includes('onCloseFile')],
   ['immediate architecture preview is retained after upload', text.includes('setArchitecturePreview(data.preview || null)') && text.includes('/architecture-preview')],
   ['indexing workspace remains visible through parse and recoverable dashboard errors', text.includes('if (projectId) return <ArchitectureIndexWorkspace') && text.includes('errorMessage={dashboardError}')],
   ['interactive Cytoscape module graph is integrated', text.includes("import cytoscape from 'cytoscape'") && text.includes('cytoscape({') && text.includes('cy.layout(layout).run()') && text.includes('onSelectRef.current')],

@@ -157,7 +157,21 @@ OpenTelemetry users can instead POST OTLP/HTTP JSON to `/api/otel/v1/traces` wit
 
 ## Version history & deep-dive reference
 
-Detailed per-release change notes follow. Key capabilities by release: **v2.16** progressive code-architecture parsing & interactive graph (Cytoscape.js, incremental SHA-256 parse cache) · **v2.15** index persistence & background startup · **v2.14** import-to-monitoring pipeline · **v2.12** real-time code-change supervision & code-block-level risk protection · **v2.9** continuous health governance with signed state commitments & online audit verification · **v2.7** feature completeness proof, runtime contract gate & HMAC-signed audit ledger · **v2.4/2.5** smart regression governance (test synthesis, cross-feature correlation, controlled repairs) · **v2.2** feature-level before/after delta regression · **v2.0** runtime behavior evidence (static graph + runtime + feature assets) · **v1.5–1.9** secure development loop, task pre-planning, function-level impact graph, type/contract reference graph · **1.x** five-layer foundation, OTel trace, SARIF/test intake, quality gate.
+Detailed per-release change notes follow. Key capabilities by release: **v2.18** stable incremental graph rendering, directed dependency evidence aggregation & searchable file drill-down · **v2.17** architecture-first workspace (Code Architecture as the default page) · **v2.16** progressive code-architecture parsing & interactive graph (Cytoscape.js, incremental SHA-256 parse cache) · **v2.15** index persistence & background startup · **v2.14** import-to-monitoring pipeline · **v2.12** real-time code-change supervision & code-block-level risk protection · **v2.9** continuous health governance with signed state commitments & online audit verification · **v2.7** feature completeness proof, runtime contract gate & HMAC-signed audit ledger · **v2.4/2.5** smart regression governance (test synthesis, cross-feature correlation, controlled repairs) · **v2.2** feature-level before/after delta regression · **v2.0** runtime behavior evidence (static graph + runtime + feature assets) · **v1.5–1.9** secure development loop, task pre-planning, function-level impact graph, type/contract reference graph · **1.x** five-layer foundation, OTel trace, SARIF/test intake, quality gate.
+
+### v2.18 — Stable Graph Rendering, Directed Evidence Aggregation and File Drill-Down
+
+- **Stable incremental graph rendering**: the graph viewport and layout survive ordinary index updates; directed dependency evidence is aggregated with stable IDs, so edges do not flicker or re-wire on every refresh.
+- **Searchable module drill-down**: module files can be searched and paginated; each file exposes its source parser, indexed symbols and file-level dependencies alongside an inline preview.
+- **Stale source response guard**: the server refuses to serve stale file content after the index has advanced — combined with index revision checks, the Dashboard never shows outdated parser output as current.
+- **Registration navigation aligned**: health version and registration navigation are aligned with the architecture-first workspace.
+
+### v2.17 — Architecture-First Workspace
+
+1. **Code Architecture as the default page**: AgentSteward now opens directly into the Code Architecture workspace; the real-time monitoring Dashboard remains available as a separate workspace view.
+2. **Empty architecture canvas**: when no source is registered, the workspace shows a designed empty graph canvas with an explicit "no source connected" state, a contextual local-folder picker, a selected-folder summary and an import action.
+3. **Dedicated architecture page**: real module/dependency topology, project metrics, a searchable module inspector, a module file list and an inline source preview.
+4. **Upload-to-index flow preserved**: a successful import still opens the architecture indexing workspace immediately and the graph is progressively populated from actual parser output.
 
 ### v2.16 — Progressive Code Architecture Parsing and Interactive Graph
 
