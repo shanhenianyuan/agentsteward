@@ -1422,3 +1422,22 @@ body:has(.map-expanded){overflow:hidden}
 .map-selection strong{color:#d5f3ff;overflow:hidden;text-overflow:ellipsis;min-width:44px}
 .map-selection button{color:#77e9e4;border:0;background:transparent;cursor:pointer;padding:0}
 @media(max-width:650px){.studio .master .map-trail span,.map-selection span{display:none}.studio .master .map-trail button:first-of-type{font-size:14px}.studio .master .map-trail button{padding:5px}.map-expanded .code-architecture-layout.studio:not(.single){min-height:0;grid-template-rows:minmax(300px,54%) 1fr;overflow:auto}}
+@media(min-width:1101px){
+.code-architecture-page .studio.exploring{grid-template-columns:minmax(390px,36%) minmax(0,1fr)}
+.studio.exploring .master .map-trail span{display:none}
+.studio.exploring .master .map-filter{gap:4px}
+}
+.studio .dock-scroll:has(.deep){display:flex;flex-direction:column;gap:6px}
+.deep{flex:1;display:flex;flex-direction:column;gap:7px;min-height:365px}
+.deep-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;color:#a6c6de;font-size:13px}
+.deep-bar strong{color:#eefaff;font-size:16px;margin-right:auto}
+.deep-bar button,.deep input,.deep-note button{padding:6px 10px;border:1px solid #285173;border-radius:6px;background:#102e43;color:#c9e9fa;cursor:pointer}
+.deep-bar button:hover,.deep-bar button[aria-pressed=true]{border-color:#42cacf;color:#87ffff}
+.deep input{width:140px;cursor:text}
+.deep-canvas{flex:1;min-height:220px;overflow:auto;border-radius:10px;border:1px solid #264963;background:radial-gradient(#19384c 1px,transparent 1px) 0 0/18px 18px,#06131f;cursor:grab;overscroll-behavior:contain;scrollbar-width:thin;display:grid}
+.deep-canvas svg{margin:auto;user-select:none;max-width:none;flex-shrink:0}
+.deep-canvas g{cursor:pointer}
+.deep-canvas g:focus rect{stroke:white;stroke-width:3}
+.deep-path{color:#a7e8ff;font:14px monospace;overflow-wrap:anywhere}
+.deep-note{font-size:13px;color:#9dc4dc}
+@media(max-width:1100px){.studio.exploring .deep{min-height:460px}}
