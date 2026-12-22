@@ -1195,7 +1195,7 @@ export class ProjectManager {
     return {
       project: { id: project.id, name: project.name, source: project.source },
       index: this.getIndexStatus(project.id),
-      architecture: { ...architecture, callGraph: undefined, activeFiles: [...activeFiles] },
+      architecture: { ...architecture, callEvidence: (architecture.callGraph?.edges || []).filter(e=>e.callerFile!==e.calleeFile).slice(0,8000).map(e=>[e.callerFile,e.calleeFile,e.caller,e.callee]), callGraph: undefined, activeFiles: [...activeFiles] },
       summary, agents, events, quality, qualityRuns, gate, git, traces,
       parser, activityBuckets, telemetry: { events24h: events24h.length, unattributedChanges, ambiguousChanges, lastEventAt: projectEvents[0]?.receivedAt || projectEvents[0]?.timestamp || null },
       system: { dataPersistence: Boolean(this.eventStore), eventRetention: 3000, generatedAt: new Date().toISOString() }

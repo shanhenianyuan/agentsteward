@@ -63,7 +63,7 @@ export function layoutDrill(model,query,page,width) {
   const ids=new Set([model.anchor.id,...shown.map(n=>n.id)]);
   const edges=model.edges.filter(e=>ids.has(e.source)&&ids.has(e.target));
   const graph=new dagre.graphlib.Graph({multigraph:true});
-  graph.setGraph({rankdir:width<590?'TB':'LR',ranksep:60,nodesep:25,marginx:20,marginy:22,ranker:'tight-tree'});
+  graph.setGraph({rankdir:width<590?'TB':'LR',ranksep:width>1050?160:60,nodesep:25,marginx:20,marginy:22,ranker:'tight-tree'});
   const nodes=[model.anchor,...shown];
   for(const n of nodes) graph.setNode(n.id,{width:170,height:66});
   function connect(e){graph.setEdge(e.source,e.target,{...e},String(graph.edgeCount()));}

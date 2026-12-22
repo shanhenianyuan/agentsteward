@@ -43,19 +43,20 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
    assert len(uploads)==1 and '上传进度' in stages and len(stages)>1
    print(p.locator('.code-architecture-layout').inner_text()[:550])
    p.wait_for_timeout(300)
+   p.locator('.fn-flow main button').first.click()
+   p.locator('.fn-detail button').first.click()
+   p.get_by_text('目录图',exact=True).click()
    canvas = p.locator('.master .project-cytoscape-viewport')
    print('master',canvas.bounding_box())
-   p.locator('.master .map-trail button').last.click()
-   p.wait_for_timeout(250)
-   assert p.locator('.map-expanded').count()
+   assert canvas.bounding_box()['width']==1440 and canvas.bounding_box()['height']==960
+   assert not p.locator('.sidebar').is_visible()
+   p.get_by_label('工程菜单').click()
+   assert p.locator('.sidebar').is_visible()
    p.keyboard.press('Escape')
-   p.wait_for_timeout(250)
    canvas.evaluate('el=>{window.master=el._cyreg.cy; master.panBy({x:12,y:8})}')
    before=canvas.evaluate('el=>[master.zoom(),master.pan()]')
    for i in range(1,11):
-    btn=p.locator('.sidebar .side-item').nth(i)
-    print('view',btn.inner_text()[:10])
-    btn.click(timeout=2500)
+    p.locator('.view-picker').select_option(index=i)
     p.wait_for_timeout(250)
     assert not errors,errors
     assert canvas.evaluate('el=>el._cyreg.cy===master')
@@ -67,9 +68,10 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
    p.wait_for_selector('.source-lines mark[data-line="2"]',timeout=3000)
    assert 'TODO' in p.locator('.source-lines mark').inner_text()
    assert canvas.evaluate('el=>master.nodes().filter(n=>n.data("hits")>0).length===1')
-   p.locator('.sidebar .side-item').first.click()
-   p.wait_for_selector(".studio.exploring .deep-canvas")
-   p.wait_for_function("Math.abs(master.width()-document.querySelector('.master .project-cytoscape-viewport').clientWidth)<3")
+   p.locator('.view-picker').select_option('architecture')
+   p.locator('.mini-title').click()
+   p.wait_for_timeout(300)
+   assert before==canvas.evaluate('el=>[master.zoom(),master.pan()]')
    point = canvas.evaluate("el => el._cyreg.cy.nodes().find(n=>n.data('label').startsWith('api')).renderedPosition()")
    canvas.click(position=point)
    p.get_by_role('button',name='目录 v1',exact=True).click(timeout=4000)
@@ -87,8 +89,14 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
    assert not errors,errors
    p.set_viewport_size({'width':960,'height':900})
    p.wait_for_timeout(200)
-   assert canvas.bounding_box()['height']>150
-   assert p.locator('.studio-dock').bounding_box()['y']>=canvas.bounding_box()['y']+canvas.bounding_box()['height']
+   p.keyboard.press('Escape')
+   assert not p.locator('.studio-dock').is_visible()
+   area=p.locator('.deep-canvas').bounding_box()
+   assert area['width']==960 and area['height']==900,area
+   p.get_by_text('隐藏总览').click()
+   assert not canvas.is_visible()
+   p.get_by_text('显示总览').click()
+   assert canvas.is_visible()
    p.reload()
    p.wait_for_selector('.code-architecture-page canvas')
    print('PASS')

@@ -1,3 +1,4 @@
+import FunctionMap from './FunctionMap.jsx';
 import { uploadFolder } from './upload.js';
 import { linkGroups, evidencePaths, folderGraph, projectGraph } from './architectureGraph.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -685,7 +686,7 @@ function App() {
 
   return (
     <div className="app-shell">
-      <aside className="sidebar">
+      <aside className="sidebar" onClick={() => document.querySelector('.atlas-dismiss')?.click()}>
         <div className="brand-block">
           <div className="brand-icon"><Braces size={23} strokeWidth={2.2} /></div>
           <div><div className="brand-name">Agent<span>Steward</span></div><div className="brand-caption">SOFTWARE ENGINEERING OBSERVABILITY & GOVERNANCE</div></div>
@@ -737,7 +738,7 @@ function App() {
         </header>
 
         <div className="page-content">
-          <CodeArchitecturePage key={projectId} view={activePage} onView={setActivePage}
+          <CodeArchitecturePage key={projectId} view={activePage} registry={featureData?.projectId===projectId?featureData:null} onView={setActivePage}
             event={selectedEvent}
             project={currentProject}
             architecture={dashboard.architecture}
@@ -1782,6 +1783,8 @@ function GraphCanvas({ cytoscape, modules, edges, selectedModule, onSelect, file
           'shadow-color': '#2cb5b4', 'shadow-opacity': 0.28
         }},
         { selector: 'node:selected[hits > 0]', style: {'border-color':'#ffbb58','border-width':4} },
+        { selector: 'node.mini-node', style:{'label':'data(shortName)','font-size':27,'border-width':4}},
+        { selector: 'node.mini-node:selected', style:{'background-color':'#006c89','border-color':'#75ffff','border-width':6}},
         { selector: 'node:active', style: { 'overlay-color': '#5bc9d0', 'overlay-opacity': 0.08 } },
         { selector: 'edge', style: {
           'width': 2.2, 'line-color': '#39899d', 'target-arrow-color': '#54bdc8',
@@ -1817,7 +1820,16 @@ function GraphCanvas({ cytoscape, modules, edges, selectedModule, onSelect, file
     });
     cy.on('mouseout', 'node', () => {setHint(''); cy.elements().removeClass('faded highlighted inbound outbound');});
     cyRef.current = cy;
-    const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => { cy.resize(); readableView(cy); }) : null;
+    let saved;
+    const resizeObserver = new ResizeObserver(() => {
+      const mini = containerRef.current?.closest('.is-deep');
+      if (mini && !saved) saved = {zoom:cy.zoom(),pan:{...cy.pan()}};
+      cy.resize();
+      cy.nodes().toggleClass('mini-node',Boolean(mini));
+      if (mini) cy.fit(undefined,10);
+      else if (saved) { cy.viewport(saved); saved=null; }
+      else readableView(cy);
+    });
     resizeObserver?.observe(containerRef.current);
     return () => {
       resizeObserver?.disconnect();
@@ -1835,7 +1847,7 @@ function GraphCanvas({ cytoscape, modules, edges, selectedModule, onSelect, file
       data: {
         id: module.id,
         label: graphLabel(module) + (module.hits ? ' · '+ module.hits +' 关联' : ''), hits:module.hits || 0,
-        moduleName: module.name
+        shortName:[...(module.caption||module.name)].slice(0,10).join(''), moduleName: module.name
       }
     }));
     const edgeElements = projectGraph(safeModules, edges || []).map(edge => ({ data: { ...edge, label: edge.count > 1 ? String(edge.count) : '' } }));
@@ -1861,7 +1873,7 @@ function GraphCanvas({ cytoscape, modules, edges, selectedModule, onSelect, file
         : {name:'grid', cols, fit:false, animate:false, avoidOverlap:true, avoidOverlapPadding:36,
            boundingBox:{x1:0, y1:0, w:cols*264, h:Math.ceil(n/cols)*150}};
       cy.layout(layout).run();
-      readableView(cy);
+      if(containerRef.current.closest('.is-deep')) {cy.nodes().addClass('mini-node');cy.fit(undefined,10);} else readableView(cy);
       if (selectedModule) cy.getElementById(selectedModule).select();
     } else cy.fit();
   }, [modules, edges]);
@@ -1940,7 +1952,7 @@ function CodeArchitectureLanding({ projects, selectedFolder, projectName, setPro
   </div>;
 }
 
-function CodeArchitecturePage({ view, onView, children, event, project, architecture, summary, indexStatus, selectedModule, onSelectModule, onOpenFile, selectedFile, fileContent, fileLoading, onCloseFile, onRescan, onAddProject }) {
+function CodeArchitecturePage({ registry, view, onView, children, event, project, architecture, summary, indexStatus, selectedModule, onSelectModule, onOpenFile, selectedFile, fileContent, fileLoading, onCloseFile, onRescan, onAddProject }) {
   const modules = architecture?.modules || [];
   const [exploring,setExploring] = useState(false);
   const [trail,setTrail] = useState([]);
@@ -1954,7 +1966,8 @@ function CodeArchitecturePage({ view, onView, children, event, project, architec
     if (!architecture.files.some(f => scope === null ? !f.path.includes('/') : f.path.startsWith(scope))) setScope(root);
   }, [scope,root,architecture.files]);
   const [tab, setTab] = useState('tree');
-  const [wide, setWide] = useState(false);
+  const [mini,setMini] = useState(true);
+  const [menu,setMenu] = useState(false);
   const [lineMark, setLineMark] = useState(null);
   const [limitToScope, setLimitToScope] = useState(false);
   const [linkFilter, setLinkFilter] = useState('');
@@ -1966,26 +1979,26 @@ function CodeArchitecturePage({ view, onView, children, event, project, architec
   const dock = useRef(null);
   useEffect(() => {
     setTab(view === 'architecture' ? 'tree' : 'tool');
-    setWide(false);
+    setMenu(false);
     setFind('');
     setLinkFilter('');
     setLimitToScope(false);
     setPin('');
   }, [view]);
   useEffect(() => { if (dock.current) dock.current.scrollTop=0; }, [tab,view,scope]);
-  const [expanded, setExpanded] = useState(false);
-  useEffect(() => {
-    if (tab==='links' && view==='architecture' && !selectedFile) setTab('tree');
-  }, [tab, view, selectedFile]);
-  useEffect(() => {
-    if (!expanded) return;
-    const close = event => { if (event.key === 'Escape') setExpanded(false); };
-    window.addEventListener('keydown', close);
-    return () => window.removeEventListener('keydown', close);
-  }, [expanded]);
+  useEffect(()=>{
+    function escape(e) {
+      if(e.key!=='Escape'||document.querySelector('.modal-backdrop')) return;
+      if(menu) setMenu(false);
+      else if(tab!=='tree') setTab('tree');
+      else if(find) setFind('');
+    }
+    window.addEventListener('keydown',escape);
+    return ()=>window.removeEventListener('keydown',escape);
+  },[tab,menu,find]);
   const crumbs = scope === null ? ['根目录文件'] : scope.split('/').filter(Boolean);
   const enter = path => {
-    setFocus(''); setScope(path); setTab('tree'); setWide(false); setExploring(path!==root); setTrail([]);
+    setFocus(''); setScope(path); setTab('tree'); setMenu(false); setExploring(path!==root); setTrail([]);
     setPin(globalGraph.nodes.find(n => n.folder && (n.path === null ? path === null : path?.startsWith(n.path)))?.id || '');
   };
   const drill = node => {
@@ -2014,7 +2027,7 @@ function CodeArchitecturePage({ view, onView, children, event, project, architec
     else if (!follow) setTrail([]);
     setLineMark(line ? {path, line} : null);
     setFocus(path);
-    setWide(false);
+    setMenu(false);
     setTab('tree');
     setPin('');
     setScope(path.includes('/') ? path.slice(0,path.lastIndexOf('/')+1) : null);
@@ -2063,38 +2076,50 @@ function CodeArchitecturePage({ view, onView, children, event, project, architec
   const source = () => {
     if (selectedFile) {
       if (focus!==selectedFile) setFocus(selectedFile);
-      setPin(''); setTab('source'); setWide(false);
+      setPin(''); setTab('source'); setMenu(false);
     }
   };
-  return <div className={'code-architecture-page' + (expanded ? ' map-expanded' : '')}>
-    <div className="code-architecture-heading"><div><div className="eyebrow"><span className="eyebrow-line" /> CODEBASE INTELLIGENCE · SYSTEM MAP</div><h1>代码架构<span>可视化</span></h1><p>以真实源码为基础，持续构建模块边界、文件依赖与符号关系的全景视图。</p></div><div className="code-architecture-actions"><span className="architecture-project-chip"><FolderGit2 size={14} /> {project?.name || '当前代码库'}</span><button className="ghost-btn" onClick={onRescan}><RefreshCw size={14} /> 重新解析</button><button className="primary-btn small" onClick={onAddProject}><Plus size={14} /> 接入代码库</button></div></div>
-    <div className={'code-architecture-layout studio' + (wide?' single':exploring && tab==='tree'?' exploring':'')}>
+  const [business,setBusiness]=useState(true);
+  const deep=Boolean(focus || exploring || scope!==root);
+  const showBusiness=business && !deep && view==='architecture';
+  return <div className={'code-architecture-page atlas'+(menu?' menu-open':'')}>
+    <div className={'code-architecture-layout studio'+(deep?' is-deep':'')+(mini?'':' mini-off')}>
+      <div hidden={!showBusiness} className="business-layer"><FunctionMap architecture={architecture} registry={registry} open={inspectFile} manage={()=>onView('features')}/></div>
+      <nav className="atlas-top"  aria-label="INTERACTIVE TOPOLOGY">
+        <button aria-label="工程菜单" onClick={()=>setMenu(!menu)}>☰</button>
+        <button onClick={()=>enter(root)} title="返回全局模块图谱"><Network size={16}/> {project.name}</button>
+        <button onClick={()=>{setBusiness(!showBusiness);enter(root);onView('architecture')}}>{showBusiness?'目录图':'功能拓扑'}</button>
+        {deep && crumbs.map((part,i)=><button key={i} onClick={()=>enter(scope===null?null:crumbs.slice(0,i+1).join('/')+'/')}> / {part}</button>)}
+        {focus && <strong>{focus.split('/').at(-1)}</strong>}
+      </nav>
+      {menu && <button className="atlas-dismiss" aria-label="收起菜单" onClick={()=>setMenu(false)}/>}
+      <nav className="atlas-tools">
+        {!deep && !showBusiness && <input placeholder="定位模块" value={find} onChange={e=>setFind(e.target.value)}/>}
+        {deep && <button onClick={()=>setMini(!mini)}>{mini?'隐藏总览':'显示总览'}</button>}
+        <select className="view-picker" aria-label="架构关联视图" value={view} onChange={e=>onView(e.target.value)}>
+          {Object.entries(views).map(([id,label])=><option key={id} value={id}>{label}</option>)}
+        </select>
+        {view!=='architecture' && <button onClick={()=>setTab(tab==='tool'?'tree':'tool')}>{tab==='tool'?'收起':'工具'}</button>}
+        {paths.length>0 && view!=='architecture' && <button onClick={()=>setTab('links')}>关联 {paths.length}</button>}
+        <button title="重新解析" onClick={onRescan}><RefreshCw size={16}/></button>
+        <button title="接入代码库" onClick={onAddProject}><Plus size={16}/></button>
+      </nav>
+      {!deep && find && <div className="focus-nav map-results">{lookup.length ? lookup.map(n=><button key={n.id} onClick={()=>choose(n)}>{n.caption}</button>):'没有匹配节点'}</div>}
       <section className="code-architecture-graph panel master">
-        <div className="map-trail">
-          <Network size={19} aria-label="INTERACTIVE TOPOLOGY" />
-          <button onClick={() => enter(root)}>全局模块图谱</button>
-          <span>{globalGraph.nodes.length} 节点 · {globalGraph.edges.length} 条依赖</span>
-          <button className="map-expand" onClick={() => setWide(!wide)}>{wide?'展开详情':'收起详情'}</button>
-          <button className="map-expand" onClick={() => setExpanded(!expanded)}>{expanded?'退出全屏 · Esc':'全屏查看'}</button>
-        </div>
-        <div className="map-filter">
-          <select className="view-picker" aria-label="架构关联视图" value={view} onChange={e=>onView(e.target.value)}>
-            {Object.entries(views).map(([id,label])=><option key={id} value={id}>{label}</option>)}
-          </select>
-          <span>{paths.length ? '橙色标注 · '+paths.length+' 个关联文件' : view==='architecture'?'点击模块展开详情':'当前记录暂无可定位文件'}</span>
-          <input placeholder="定位全局节点" value={find} onChange={e=>setFind(e.target.value)} />
-        </div>
-        {find && <div className="focus-nav map-results">{lookup.length ? lookup.map(n=><button key={n.id} onClick={()=>choose(n)}>{n.caption}</button>):'没有匹配节点'}</div>}
-        {selectedGroup ? <div className="map-selection"><span>当前模块</span><strong>{selectedGroup.caption}</strong>
-          <button onClick={()=>choose(selectedGroup)}>展开结构 ↗</button>
-          {selectedGroup.hits>0 && <button onClick={()=>{choose(selectedGroup);setLinkFilter('');setLimitToScope(true);setTab('links')}}>关联 {selectedGroup.hits} 个文件</button>}
-        </div> : <div className="map-selection">点选节点查看结构与关联文件</div>}
+        {deep && <button className="mini-title" onClick={()=>enter(root)}>全局架构 · {selectedGroup?.caption || project.name} ↗</button>}
         <ProjectArchitectureGraph modules={linked.nodes} edges={globalGraph.edges} selectedModule={selected} onSelect={choose}/>
       </section>
-      <aside className="studio-dock panel" hidden={wide}>
+      {deep && <div className="deep-stage">
+        <React.Suspense fallback={<div className="deep-note">正在计算分层布局…</div>}>
+          <DrillGraph key={JSON.stringify([scope,focus])} architecture={architecture} projectId={project.id}
+            scope={scope} file={focus} drill={drill} open={(path,line)=>inspectFile(path,line,true)}
+            back={back} source={(path,line)=>context.locate(path,line)} highlight={paths}/>
+        </React.Suspense>
+      </div>}
+      <section className="studio-dock panel" hidden={tab==='tree'}>
         <nav className="dock-nav">
           {view!=='architecture' && <button aria-pressed={tab==='tool'} onClick={()=>setTab('tool')}>{views[view]}</button>}
-          <button aria-pressed={tab==='tree'} onClick={()=>setTab('tree')}>下钻图谱</button>
+          <button aria-pressed={tab==='tree'} onClick={()=>setTab('tree')}>返回画布 ×</button>
           {paths.length>0 && <button aria-pressed={tab==='links'} onClick={()=>{setLimitToScope(false);setTab('links')}}>关联文件 {paths.length}</button>}
           {selectedFile && <button aria-pressed={tab==='source'} onClick={source}>源码</button>}
         </nav>
@@ -2105,24 +2130,11 @@ function CodeArchitecturePage({ view, onView, children, event, project, architec
           {tab==='links' && <div className="path-list"><input className="architecture-file-search" placeholder="检索关联文件" value={linkFilter} onChange={e=>setLinkFilter(e.target.value)}/>
             <label><input type="checkbox" checked={limitToScope} onChange={e=>setLimitToScope(e.target.checked)}/> 仅当前目录 · {scope ?? '根目录文件'} ({localPaths.length})</label>
             {listed.length ? listed.map(path=><button key={path} onClick={()=>inspectFile(path)}>{path}</button>):'当前范围没有匹配文件'}</div>}
-          {tab==='tree' && <>
-            {view!=='architecture' && localPaths.length>0 && <button className="scope-links" onClick={()=>{setLinkFilter('');setLimitToScope(true);setTab('links')}}>{views[view]} · 此目录有 {localPaths.length} 个关联文件 →</button>}
-            <div className="map-trail"><button onClick={()=>enter('')}>项目</button>
-              {crumbs.map((part,i)=><button key={i} onClick={()=>enter(scope===null?null:crumbs.slice(0,i+1).join('/')+'/')}> / {part}</button>)}
-            </div>
-            {focus && <div className="deep-path">{focus}</div>}
-            <React.Suspense fallback={<div className="deep-note">正在计算分层布局…</div>}>
-              <DrillGraph key={JSON.stringify([scope,focus])} architecture={architecture} projectId={project.id}
-                scope={scope} file={focus} drill={drill} open={(path,line)=>inspectFile(path,line,true)}
-                back={back} source={(path,line)=>context.locate(path,line)} highlight={paths}/>
-            </React.Suspense>
-            {focus && <button className="ghost-btn" onClick={()=>onView('impact')}>分析此文件的变更影响</button>}
-          </>}
           {tab==='source' && <>
     {selectedFile && <section className="architecture-source-preview panel"><div className="source-preview-heading"><div><span className="panel-kicker">SOURCE INSPECTOR</span><b><FileCode2 size={14} /> {selectedFile}</b></div><button className="icon-button" onClick={() => { setFocus(''); setTab('tree'); setLineMark(null); onCloseFile(); }} title="关闭源码预览" ><X size={15} /></button></div>{inspected && <div className="architecture-evidence"><b>解析证据 · {inspected.parser} · {inspected.parserConfidence}</b><details><summary>符号定义（{inspected.symbols?.length || 0}）</summary>{(inspected.symbols || []).map((symbol, i) => <div key={i}>{symbol.type || symbol.kind} · {symbol.name} · L{symbol.line || symbol.startLine || '—'}</div>)}</details><details><summary>文件依赖关系</summary>{(architecture.fileEdges || []).filter(edge => edge.source === selectedFile || edge.target === selectedFile).map((edge, i) => <div key={i}>{edge.source} → {edge.target} · {edge.confidence}</div>)}</details></div>}<SourceText content={fileContent} loading={fileLoading} line={lineMark?.path===selectedFile ? lineMark.line : event?.filePath===selectedFile ? event.lineStart : 0}/></section>}
           </>}
         </div>
-      </aside>
+      </section>
     </div>
   </div>;
 }

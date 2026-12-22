@@ -19,7 +19,7 @@ export default function DrillGraph({architecture,projectId,scope,file,drill,open
  const [mode,setMode]=useState('all');
  const [page,setPage]=useState(0);
  const [width,setWidth]=useState(600);
- const [zoom,setZoom]=useState(1);
+ const [scale,setZoom]=useState(null);
  const [hover,setHover]=useState('');
  const box=useRef(null);
  const drag=useRef(null);
@@ -41,6 +41,7 @@ export default function DrillGraph({architecture,projectId,scope,file,drill,open
  },[file,projectId,architecture.fingerprint,retry]);
  const model=useMemo(()=>drillModel(architecture,scope,file,calls,symbol,mode),[architecture,scope,file,calls,symbol,mode]);
  const graph=useMemo(()=>layoutDrill(model,query,page,width),[model,query,page,width]);
+ const zoom=scale??Math.max(.84,Math.min(1.24,(width-80)/graph.width,((box.current?.clientHeight||800)-230)/graph.height));
  const central=model.anchor;
  const focused=central.kind!=='anchor';
  useEffect(()=>{
@@ -50,7 +51,7 @@ export default function DrillGraph({architecture,projectId,scope,file,drill,open
    el.scrollTop=Math.max(0,mid.y*zoom-el.clientHeight/2);
    setHover('');
  },[graph,zoom]);
- function reset(){setQuery('');setPage(0);setZoom(1);}
+ function reset(){setQuery('');setPage(0);setZoom(null);}
  function activate(node){
    if(node.kind==='folder') return drill(node);
    if(node.kind==='peer'||node.kind==='file') return open(node.path);
@@ -62,21 +63,21 @@ export default function DrillGraph({architecture,projectId,scope,file,drill,open
  const peerCount=model.nodes.filter(n=>n.kind==='peer').length;
  const pointed=graph.nodes.find(n=>n.id===hover);
  return <div className="deep">
-   <div className="deep-bar">
+   <div className="deep-bar deep-primary">
      <button disabled={!file && scope===""} onClick={()=>{if(focused){reset();setSymbol('');}else back();}}>← 上一层</button>
-     <strong>{focused?'函数调用图':file?'文件与符号图':'目录依赖图'}</strong>
+     <strong>{focused?central.title+" · ":""}{focused?'函数调用图':file?'文件与符号图':'目录依赖图'}</strong>
      {file && <button onClick={()=>source(file,central.line)}>查看源码</button>}
      <input placeholder="搜索本层节点" aria-label="搜索本层节点" value={query} onChange={e=>{setQuery(e.target.value);setPage(0)}}/>
    </div>
-   {file && !focused && <div className="deep-bar">
+   {file && !focused && <div className="deep-bar deep-modes">
      {Object.entries({all:'全部',files:'文件依赖',symbols:'符号与调用'}).map(([key,name])=><button key={key} aria-pressed={mode===key} onClick={()=>{reset();setMode(key)}}>{name}</button>)}
      {mode!=='symbols' && <small>{peerCount} 个关联文件</small>}
    </div>}
-   <div className="deep-bar">
+   <div className="deep-bar deep-zoom">
      <span>┄ 包含</span><span style={{color:colors.import}}>→ 依赖</span>{file&&<span style={{color:colors.call}}>→ 调用</span>}
-     <button onClick={()=>setZoom(z=>Math.max(.35,z-.15))}>−</button>
+     <button onClick={()=>setZoom(Math.max(.35,zoom-.15))}>−</button>
      <button onClick={()=>setZoom(1)}>{Math.round(zoom*100)}%</button>
-     <button onClick={()=>setZoom(z=>Math.min(2,z+.15))}>＋</button>
+     <button onClick={()=>setZoom(Math.min(2,zoom+.15))}>＋</button>
      <button onClick={()=>setZoom(Math.min(1.35,width/graph.width,(box.current.clientHeight-8)/graph.height))}>全图</button>
    </div>
    <div className="deep-canvas" ref={box}
@@ -100,12 +101,12 @@ export default function DrillGraph({architecture,projectId,scope,file,drill,open
      })}
     </svg>
    </div>
-   <div className="deep-bar">
+   <div className="deep-bar deep-pages">
     <span>{graph.total} 个节点</span>
     {graph.pages>1&&<><button disabled={!graph.index} onClick={()=>setPage(graph.index-1)}>上一页</button>{graph.index+1}/{graph.pages}<button disabled={graph.index+1>=graph.pages} onClick={()=>setPage(graph.index+1)}>下一页</button></>}
    </div>
-   {focused && <div className="deep-path">{central.title} · 定义行 {central.line}</div>}
-   <div className="deep-note">{pointed ? [pointed.path,pointed.title,pointed.meta].filter(Boolean).join(' · '):query&&!graph.total?'未匹配，清除搜索可恢复本层':focused&&!graph.total?'未解析到直接调用关系':file?'点符号查看调用链，点关联文件继续下钻':'点目录进入下一层，点文件查看依赖和符号'}</div>
-   {file && <div className="deep-note">{!calls?'正在读取调用索引…':calls.error?<button onClick={()=>setRetry(r=>r+1)}>调用索引读取失败，重试</button>:!calls.available?'当前文件无可用的调用索引，仅展示已解析关系':calls.truncated?'调用图已截断，仅展示已收录关系':'静态调用分析 · 动态调用可能缺失'}</div>}
+
+   <div className="deep-note deep-hint">{pointed ? [pointed.path,pointed.title,pointed.meta].filter(Boolean).join(' · '):query&&!graph.total?'未匹配，清除搜索可恢复本层':focused&&!graph.total?'未解析到直接调用关系':file?'点符号查看调用链，点关联文件继续下钻':'点目录进入下一层，点文件查看依赖和符号'}</div>
+   {file && (!calls||calls.error||!calls.available||calls.truncated) && <div className="deep-note deep-status">{!calls?'正在读取调用索引…':calls.error?<button onClick={()=>setRetry(r=>r+1)}>调用索引读取失败，重试</button>:!calls.available?'当前文件无可用的调用索引，仅展示已解析关系':calls.truncated?'调用图已截断，仅展示已收录关系':'静态调用分析 · 动态调用可能缺失'}</div>}
  </div>;
 }
