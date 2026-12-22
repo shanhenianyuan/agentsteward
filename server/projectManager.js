@@ -460,7 +460,7 @@ export class ProjectManager {
     const root = path.join(this.dataDir, 'uploads', projectId);
     await fs.mkdir(root, { recursive: true, mode: 0o700 });
     await fs.chmod(root, 0o700).catch(() => {});
-    let importedFiles = 0;
+    const writes = new Map();
     const initialSnapshot = new Map();
     for (const file of files) {
       const relative = cleanRelativePath(file.relativePath || file.originalname);
@@ -468,11 +468,27 @@ export class ProjectManager {
       if (file.size > MAX_FILE_SIZE || !isSupportedCodeFile(relative)) continue;
       const destination = path.resolve(root, relative);
       if (!destination.startsWith(root + path.sep)) continue;
-      await fs.mkdir(path.dirname(destination), { recursive: true, mode: 0o700 });
-      await fs.writeFile(destination, file.buffer, { mode: 0o600 });
-      initialSnapshot.set(relative, Buffer.from(file.buffer).toString('utf8'));
-      importedFiles += 1;
+      writes.set(relative, { destination, buffer: file.buffer });
     }
+    const directories = new Map();
+    const records = [];
+    let failure;
+    await mapLimit([...writes], 12, async ([relative, { destination, buffer }], index) => {
+      if (failure) return;
+      try {
+        const dir = path.dirname(destination);
+        if (!directories.has(dir)) directories.set(dir, fs.mkdir(dir, { recursive: true, mode: 0o700 }));
+        await directories.get(dir);
+        await fs.writeFile(destination, buffer, { flag: 'wx', mode: 0o600 });
+        records[index] = { path: relative, size: buffer.length, mtime: (await fs.stat(destination)).mtimeMs };
+      } catch (error) { failure = error; }
+    });
+    if (failure) {
+      await fs.rm(root, { recursive: true, force: true });
+      throw failure;
+    }
+    for (const [relative, { buffer }] of writes) initialSnapshot.set(relative, buffer.toString('utf8'));
+    const importedFiles = initialSnapshot.size;
     if (!importedFiles) {
       await fs.rm(root, { recursive: true, force: true });
       throw new Error('上传已接收，但没有找到可监控的代码或配置文件；请确认文件后缀或排除规则');
@@ -491,6 +507,8 @@ export class ProjectManager {
     // baseline. This avoids a second sequential disk read of every imported file
     // before the upload endpoint can acknowledge the project.
     await this.startWatching(project, initialSnapshot);
+    this.firstInventory ??= new WeakMap();
+    this.firstInventory.set(project, records);
     this.indexStates.set(project.id, { projectId: project.id, revision: 1, status: 'queued', stage: '文件已导入，正在快速构建模块视图', progress: 3, filesIndexed: 0, totalFiles: initialSnapshot.size, updatedAt: new Date().toISOString() });
     const inventory = [...initialSnapshot.entries()].map(([filePath, content]) => ({ path: filePath, size: Buffer.byteLength(content), lines: content.split(/\r?\n/).length }));
     this.setArchitecturePreview(project.id, buildInventoryArchitecture(inventory, initialSnapshot), 'inventory', '已生成文件目录预览');
@@ -1222,7 +1240,10 @@ export class ProjectManager {
 
   async analyzeProject(project, onProgress = () => {}, onPreview = () => {}) {
     onProgress({ stage: '扫描代码文件', progress: 4, filesIndexed: 0, totalFiles: 0 });
-    const records = await walkDirectory(project.path);
+    const fresh = this.firstInventory?.get(project);
+    this.firstInventory?.delete(project);
+    const records = fresh && this.codeRevisions.get(project.id) === 1
+      ? fresh : await walkDirectory(project.path);
     if (!records.length) throw new Error('没有扫描到可建立监控索引的源码或配置文件；请确认导入目录中包含受支持的文件类型，并检查文件读取权限');
     const inventory = buildInventoryArchitecture(records, this.snapshots.get(project.id) || null);
     onPreview({ level: 'inventory', stage: '目录扫描完成，已显示模块与文件分布', architecture: inventory });
@@ -1236,7 +1257,12 @@ export class ProjectManager {
     let indexedFileCount = 0;
     let parseCacheHits = 0;
     let parseCacheMisses = 0;
+    let lastYield = Date.now();
     const parsedRecords = await mapLimit(records, Math.min(12, Math.max(2, Number(process.env.CODE_PARSE_CONCURRENCY) || 8)), async (record) => {
+      if (Date.now() - lastYield > 35) {
+        lastYield = Date.now();
+        await new Promise(resolve => setImmediate(resolve));
+      }
       let content = '';
       try {
         content = sourceSnapshot.has(record.path)
@@ -1358,7 +1384,11 @@ export class ProjectManager {
       architecture: { modules: previewModules, edges, files: fileModels, lines, symbols: fileModels.reduce((sum, file) => sum + file.symbols.length, 0), parserCoverage: { astFiles: fileModels.filter((file) => file.parser === 'typescript-compiler-api').length, totalSourceFiles: fileModels.filter((file) => SOURCE_EXTENSIONS.has(path.extname(file.path).toLowerCase())).length }, parseCache: { hits: parseCacheHits, misses: parseCacheMisses } }
     });
     onProgress({ stage: '建立函数调用与符号引用图谱', progress: 88, filesIndexed: indexedFileCount, totalFiles: records.length, modules: moduleMap.size, dependencyEdges: edges.length });
-    const callGraph = await buildTypeScriptCallGraph(project.path, fileModels.map((file) => file.path));
+    await new Promise(resolve => setImmediate(resolve));
+    const callGraph = await buildTypeScriptCallGraph(project.path, fileModels.map(file => file.path), (done, total) => {
+      onProgress({ stage: `分析调用与引用 · ${done} / ${total} 个 JS/TS 文件`,
+        progress: 88 + Math.floor(5 * done / total), filesIndexed: indexedFileCount, totalFiles: records.length });
+    });
     const knownFileEdges = new Set(fileEdges.map((edge) => `${edge.source}->${edge.target}`));
     for (const edge of callGraph.fileEdges || []) {
       const key = `${edge.source}->${edge.target}`;

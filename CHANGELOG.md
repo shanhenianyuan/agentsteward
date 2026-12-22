@@ -1,37 +1,78 @@
+## v2.22.0 Architecture-Linked Workbench
+
+The global graph remains persistently displayed. Use the top dropdown or the navigation bar to switch associated views; tools, directories, related files, and source code open on the right side and expand below on narrow screens. After drilling down by clicking a node, click the tool tab to return. Details can be collapsed; press Esc to exit fullscreen. Switching features preserves the graph coordinates; the canvas may re-fit on size changes, project switches, and topology additions/removals.
+
+Orange marks indexed files matched by explicit paths in the current tool's records, with counts deduplicated by path. The "Current directory only" toggle narrows the scope. Hovering over arrows highlights direct dependencies. Files without path records, deleted files, and unindexed files cannot be located; a missing marker must not be interpreted as no risk. Feature views are linked based on task, event, scan, and runtime evidence; integration and policy configuration still happen in modal dialogs. Quality risk items can jump to source lines, with line numbers based on the most recent scan.
+
+## v2.21.0 Global Module Graph
+
+By default, directed dependencies are aggregated by top-level directory, with root-directory files grouped independently. When only one group exists, it is entered automatically on first load. Click a directory to drill down level by level; the current level shows only intra-directory relationships. Click a file to trace cross-directory direct dependencies. Use the path button to go back, or search nodes in the current level. Hovering shows the full name plus in/out relationships: gold for incoming edges, cyan for outgoing edges. The default clear view prioritizes legible font sizes; nodes beyond the canvas can be viewed by panning, searching, or fitting the whole graph. Press Esc to exit fullscreen. The original index-module metrics continue to be counted on the backend module basis and may differ from the group count at each level.
+
+## v2.20.0 Upload on Folder Confirmation
+
+The home page and the new-project dialog use the same flow. After the system picker confirms the folder, files are automatically filtered and uploaded; failed uploads can be retried. The progress page marks the transfer and indexing phases separately: 100% upload means the request body has been fully transferred, after which the server builds the manifest, parses symbols, and generates the dependency and quality baselines. The parsing percentage uses per-phase weights, and the call analysis shows the number of JS/TS files processed.
+
+The server merges creation operations by directory and writes files with up to 12 concurrent workers. The first index reuses the freshly written file manifest; later rescans still check the file system. The event loop is yielded periodically during parsing.
+
+## v2.19.0 Code Architecture Home
+
+On first entry, select a project directory on the canvas and click "Upload and Generate Architecture Graph" after confirming the filtered results. Uploading to the current server automatically builds the index; the directory preview appears first, then dependencies update. The browser only stores the most recently opened project ID to restore the selection. What is uploaded is a copy of the project; later changes to the original directory are not synced automatically.
+
+After clicking a module, select files from the right side to view direct dependencies and dependent files. Arrows point from the referencer to the target; click a node to keep tracing. Each page shows up to 20 related files. Relationships come from the static index; dynamically loaded files and unresolvable aliases may be missing. Per-project limits: 2,500 filtered files, 100 MB total, and 2 MiB per file. Remove credentials before uploading.
+
+Run npm ci, npm run build, and npm start. Default port: 4174. For production, configure access control, a project-directory allowlist, a fixed token, and a persistent data directory first.
+
+# v2.18.0
+
+- Preserve graph viewport during ordinary updates; aggregate directed evidence with stable IDs.
+- Search and paginate module files; expose source parser, symbols and file dependencies.
+- Guard stale file responses and index publication after cache persistence.
+- Align health version and registration navigation.
+
 # Changelog
 
-## v2.16.0 — Incremental code architecture parsing and graph workbench
+## v2.17.0 — Architecture-first workspace
 
-- The upload API now returns a directory-level architecture preview directly after the project is persisted; the frontend immediately switches to the code parsing workbench instead of waiting for the full AST, call graph and quality baseline to complete before showing the project structure.
-- Added the `GET /api/projects/:id/architecture-preview` endpoint and the `project.architecture.preview` WebSocket event; directory inventory, module dependencies and the symbol/call graph update in stages.
-- The new workbench shows the live parsing stage, percentage, file count, module count, lines of code, symbol count, AST coverage, cache hits and syntax diagnostics; parse errors are surfaced inside the workbench and do not overwrite the graph already displayed.
-- Integrated Cytoscape.js 3.35.x (MIT) as the network-graph renderer for the first architecture workbench, supporting canvas panning, zooming, fit-to-view, node selection and up/downstream neighborhood focus.
-- Sources are parsed in parallel with 8 workers by default (configurable via `CODE_PARSE_CONCURRENCY`, limited to 2-12); parsing input reuses the watcher snapshot when available instead of re-reading every file sequentially after import.
-- Added a per-file SHA-256 parse cache; incremental indexing re-parses only files whose content changed and naturally evicts stale cache entries for deleted files.
-- Fixed the index-stage progress value regressing when moving from AST parsing to module-dependency building; the first directory preview retains the real line counts.
-- Clarified that Tree-sitter multi-language syntax parsing and SCIP semantic indexing are targets for future plugin-based integration; this release does not claim these language indexers are enabled. GitNexus is not bundled directly, to avoid bringing its PolyForm Noncommercial license into the product dependencies.
-- Verification boundary: server-side syntax and static-link checks were executed; full dependency installation/production build is affected by npm install timeouts in the current environment and must be run as `npm install && npm run check && npm test && npm run build` in a standard deployment environment.
+- Changed the first-run experience from a standalone project-registration/upload screen to the code architecture visualization workspace.
+- Added a polished empty architecture canvas with an explicit “no source connected” state, a contextual local-folder picker, selected-folder summary and import action.
+- Made Code Architecture the default page after application startup and after switching projects; the real-time monitoring dashboard remains available as a separate workspace view.
+- Added a dedicated architecture page with real module/dependency topology, project metrics, searchable module inspector, module file list and an inline source preview.
+- Preserved the upload-to-index flow: a successful import still opens the architecture indexing workspace immediately and the graph is progressively populated from actual parser output.
+- Added UI/bootstrap assertions covering the architecture-first entry, empty state and source inspector.
 
-## v2.15.0 — Index persistence, background startup and incremental refresh
 
-- Added a compressed index cache: modules, files, symbols, dependency edges and the quality baseline are persisted with gzip, and the project ID, cache structure and current workspace SHA-256 content fingerprint are verified before restore; when the cache is invalid the index is rebuilt automatically.
-- Removed the blocking of the HTTP service's startup listener by full AST/quality scans of existing projects; project indexing is scheduled after the service is available, so large repositories no longer leave the service port unavailable while being indexed one by one.
-- Added a global concurrency limit for cross-project indexing, defaulting to `INDEX_CONCURRENCY=2`, configurable within the 1-4 range.
-- File changes mark the index as queued, and consecutive writes are coalesced with a 900ms debounce by default; if a new revision is detected while indexing is running, it automatically retries so stale results are never marked ready.
-- Frontend Dashboard requests are scoped per project indexing cycle, avoiding project switches/forced retries reusing stale Promises; for already-loaded projects, the last valid monitoring view is retained during incremental indexing, with the refresh stage and progress shown at the top.
-- Added tests for disk-cache restore, cache-fingerprint invalidation, automatic incremental rebuild and cross-project concurrency limits.
-- Verification notes: `npm run check` passes; `npm test` passes 190 tests (temporary Chokidar/Diff test adapters are used in the current constrained test environment); `npm run build` could not run because Vite is missing from the environment, and real OS file watching plus full browser E2E still need to be verified in a deployment environment with the project dependencies installed.
+## v2.16.0 — Progressive Code Architecture Parsing and Graph Workbench
 
-## v2.14.0 — Code import, index state machine and end-to-end hardening of real module topology
+- The upload API now returns a directory-level architecture preview directly after the project is persisted; the front end switches to the code parsing workbench immediately instead of waiting for the full AST, call graph, and quality baseline before showing the project structure.
+- Added `GET /api/projects/:id/architecture-preview` and the `project.architecture.preview` WebSocket event; directory inventory, module dependencies, and symbol/call graphs update in phases.
+- The new workbench shows the live parsing phase, percentage, file count, module count, lines of code, symbol count, AST coverage, cache hits, and syntax diagnostics; parse errors surface inside the workbench and never overwrite the already-rendered graph.
+- Integrated Cytoscape.js 3.35.x (MIT) as the graph renderer for the first architecture workbench, supporting canvas panning, zooming, fit-to-view, node selection, and upstream/downstream neighborhood focus.
+- Parse source code in parallel with 8 workers by default (configurable via `CODE_PARSE_CONCURRENCY`, range 2–12); parsing input reuses the watcher snapshot first to avoid re-reading every file sequentially after import.
+- Added a per-file SHA-256 parse cache; incremental indexing re-parses only files whose content changed and naturally evicts stale cache entries for files that were deleted.
+- Fixed the progress regression when the indexing phase transitions from AST parsing to module dependency building; the first directory preview keeps the real line counts.
+- Explicitly positioned Tree-sitter multi-language syntax parsing and SCIP semantic indexing as future pluggable integrations; this release does not claim these language indexers are enabled. GitNexus is not bundled directly, keeping its PolyForm Noncommercial license out of product dependencies.
+- Verification boundary: server-side syntax and static-chain checks ran; full dependency installation/production build was affected by npm install timeouts in the current environment, so `npm install && npm run check && npm test && npm run build` must be run in a standard deployment environment.
 
-- Modeled project code indexing explicitly as the `idle → queued → indexing → ready/failed` state machine; added stage, progress, file count, module count, symbol count, dependency-edge count and recoverable error information, exposed as real state via `GET /api/projects/:id/index-status`.
-- Added `POST /api/projects/:id/index` as the explicit start/forced-retry entry point; frontend polling and WebSocket share the same state, the monitoring Dashboard is fetched only after the index is `ready`, and failures show the specific server-side reason.
-- Upload/registration background bootstrap no longer determines index success by calling the full Dashboard aggregation, so failures in Git, the governance panel or other side modules are no longer misreported as code-index failures.
-- Safety-governance metadata initialization is downgraded to a non-blocking side capability; its failure neither makes the already-persisted project import API return failure nor blocks the core code index and live monitoring page.
-- When the quality-baseline scan fails, the real file inventory, code symbols and module topology are retained, and the quality area separately shows the unavailability reason; AST parse errors in a single source file degrade automatically to heuristic parsing so one anomaly does not make the whole repository unopenable.
-- Optimized path lookups and edge deduplication in topology building, eliminating repeated linear searches; the topology graph directly draws the module-dependency edges produced by the index and shows the real dependency count. When no static edges exist, it explicitly shows "no static dependencies recognized" instead of fabricating connections.
-- Fixed the error-page retry logic: when the index is ready but Dashboard aggregation failed, only the monitoring view is reloaded instead of forcing a full repository rescan; a WebSocket `ready` event can trigger Dashboard loading directly.
-- Added quality-baseline fault-isolation tests and extended specialized checks for import, status polling, index recovery, topology edges and UI retries.
+## v2.15.0 — Index Persistence, Background Startup, and Incremental Refresh
+
+- Added a compressed index cache: modules, files, symbols, dependency edges, and quality baselines are persisted with gzip; project ID, cache structure, and the current workspace SHA-256 content fingerprint are validated before recovery, with automatic re-indexing on cache invalidation.
+- Removed the blocking of HTTP server startup/listening by full AST/quality scans of existing projects; project indexing is scheduled only after the service is available, avoiding long-unavailable service ports caused by synchronously indexing large repositories one by one.
+- Added a global concurrency limit for cross-project indexing, default `INDEX_CONCURRENCY=2`, configurable within the 1–4 range.
+- Marks the index as queued after file changes and debounces consecutive writes by 900 ms by default; automatically retries when a new revision is detected while indexing is running, avoiding stale results being marked ready.
+- Front-end Dashboard requests are isolated per project indexing cycle, preventing stale Promises from being reused on project switch/forced retry; for loaded projects, the last valid monitoring view is kept during incremental indexing, with the refresh phase and progress shown at the top.
+- Added tests for disk cache recovery, cache fingerprint invalidation, automatic incremental rebuild, and cross-project concurrency limits.
+- Verification notes: `npm run check` passed; `npm test` passed 190 tests (the current restricted test environment uses temporary Chokidar/Diff test adapters); `npm run build` could not run because Vite is missing from the environment, so real OS file watching and full browser-side E2E still need verification in a deployment environment with project dependencies installed.
+
+## v2.14.0 — Code Import, Index State Machine, and End-to-End Hardening of Real Module Topology
+
+- Modeled project code indexing explicitly as an `idle → queued → indexing → ready/failed` state machine; added phase, progress, file count, module count, symbol count, dependency edge count, and recoverable error info, exposed as real state via `GET /api/projects/:id/index-status`.
+- Added `POST /api/projects/:id/index` as the explicit start/forced-retry entry point; front-end polling and WebSocket share the same state, the monitoring Dashboard is fetched only after the index is `ready`, and specific server-side reasons are shown on index failure.
+- Upload/registration background bootstrapping no longer determines index success by calling the full Dashboard aggregate, so failures in Git, governance panels, or other auxiliary modules cannot be misreported as code index failures.
+- Security-governance metadata initialization is degraded to a non-blocking auxiliary capability; its failure neither makes the persisted project import API return failure nor blocks the core code index and real-time monitoring pages.
+- When the quality baseline scan fails, the real file manifest, code symbols, and module topology are retained, with the quality section showing only its own unavailability reason; an AST parse failure in a single source file automatically degrades to heuristic parsing so one anomaly cannot make the whole repository unopenable.
+- Optimized path lookup and edge deduplication in topology building, removing repeated linear scans; the topology graph draws the module dependency edges produced by the index directly and shows the real number of dependencies. When no static edges exist, it explicitly shows "No static dependencies recognized" instead of fabricating links.
+- Fixed the error-page retry logic: when the index is ready but the Dashboard aggregation fails, only the monitoring view is reloaded, without forcing a full repository rescan; the WebSocket `ready` event can trigger the Dashboard load directly.
+- Added quality-baseline fault-isolation tests and expanded targeted checks for import, status polling, index recovery, topology edges, and UI retries.
 
 ## v2.13.0 — Upload-to-monitoring workflow repair
 
@@ -44,35 +85,35 @@
 - Removed the secondary project-list refresh from the upload navigation critical path; the upload response's project ID activates the monitoring page directly. The project list refreshes independently. Added tests for preserved paths, symbol indexing, extensionless file baselines and change events, shared indexing jobs, and empty imports.
 
 
-## 2.12.0 — Live code-change supervision and code-block-level risk protection
+## 2.12.0 — Real-Time Code Change Supervision with Code-Block-Level Risk Protection
 
-- Before starting file-system watching on each isolated Git Worktree, capture a prior-content snapshot of the entire bounded worktree (not just the approved paths), so unplanned path changes also show a real Diff as far as possible; each subsequent add, modify and delete event is compared between its before/after versions.
-- Added JS/TS AST and multi-language heuristic symbol-diff analysis that identifies added, modified and deleted functions, classes, methods, interfaces, types and module-level declarations.
-- Code-block changes are cross-checked against the approval plan and explicitly classified as "planned operation", "candidate review point", "operation mismatch" and "unplanned code-block change", so candidate points are never mistaken for already-approved ones.
-- Unplanned whole-file deletions or exported-symbol deletions escalate to critical and freeze the task automatically; any public exported-symbol deletion (even a planned one) and any export-signature change freeze as high risk pending caller-compatibility verification; unplanned deletions of internal functions/classes also trigger a high-risk freeze.
-- Record redacted line-level Diff previews of source code; the Dashboard expands the real added/deleted lines through a dedicated change-query API, so task overviews do not carry bulky Diffs; full file bodies are never written to the audit ledger, and no Diff preview is generated when PEM private-key content is detected.
-- Added `GET /api/safety/changes` for the console and external governance components to read live change records; the health check reports the new capability flag.
-- Bounded the prior-snapshot size (2 MiB per file, 64 MiB total, at most 2,500 files); files that are binary or lack a baseline never fabricate symbol-deletion conclusions and are explicitly flagged as baseline-insufficient.
-- Added 21 targeted unit tests covering edge cases such as approved modifications, accidental deletion of exported functions, planned deletions, candidate review points, export-signature changes, whole-file deletions, deletion of Python public functions and missing baselines.
-- Note: the current watching is near-real-time observation and freezing after file-system writes; atomic pre-write blocking would still require an Agent write Hook/tool-gateway integration, and post-hoc watching must not be described as OS-level interception.
+- Before starting file-system watching in each isolated Git worktree, capture a prior file-content snapshot of the entire bounded worktree (not limited to approved paths), so unplanned path changes also show real diffs where possible; compare before/after versions for each subsequent add, modify, and delete event.
+- Added JS/TS AST plus multi-language heuristic symbol diff analysis that identifies added, modified, and deleted functions, classes, methods, interfaces, types, and module-level declarations.
+- Compare code-block changes against the approved plan, clearly distinguishing "planned operations," "candidate review points," "operation mismatches," and "unplanned code-block changes," so candidate points are never mistaken for already-approved ones.
+- Unplanned whole-file deletions or exported-symbol deletions escalate to critical and freeze the task automatically; any public exported-symbol deletion (even if planned) and any export signature change freeze at high risk pending caller compatibility review; unplanned internal function/class deletions also trigger high-risk freezes.
+- Record redacted line-level source diff previews; the Dashboard expands real added/deleted lines via a dedicated change-query API, and task overviews do not carry bulky diffs; full file bodies are never written to the audit ledger, and no diff preview is generated when PEM private-key content is detected.
+- Added `GET /api/safety/changes` so the console and external governance components can read real-time change records; health checks report capability flags for the new feature.
+- Bounded prior-snapshot size (2 MiB per file, 64 MiB total, up to 2,500 files); binary files or files with missing baselines never fabricate symbol-deletion conclusions and are explicitly marked as having insufficient baselines.
+- Added 21 targeted unit tests covering approved modifications, accidentally deleted exported functions, planned deletions, candidate review points, export signature changes, whole-file deletions, Python public function deletions, and missing-baseline edge cases.
+- Note: the current watching provides near-real-time observation and freezing after file-system writes; atomic blocking before the first write still requires Agent write-hook/tool-gateway integration, and post-write watching must not be presented as OS-level interception.
 
 ## 2.11.0
-- Dashboard access is open by default: browsing pages, reading project data and using the platform management API no longer require an admin token.
+- Dashboard access is open by default: browsing pages, reading project data, and using platform management APIs no longer require an admin token.
 - The management API token is now explicitly optional: it is enabled only when `AUTH_MODE=token` is set.
-- The model Base URL supports HTTP/HTTPS for connecting to local and intranet model services; embedding account credentials or query parameters in the URL remains forbidden.
-- Removed the behavior of automatically popping up the admin auth window when the task list is empty.
-- Kept the inter-service Token on the Agent report API, so the platform's login-free pages are not misread as external Agent reporting needing no identity.
+- The model Base URL supports HTTP/HTTPS, making it easy to connect to local and intranet model services; embedding account credentials or query parameters in the URL remains forbidden.
+- Removed the behavior of automatically popping up the admin authentication dialog when the task list is empty.
+- Kept the inter-service token for the Agent reporting API, so the login-free platform pages are not mistaken for external Agent reporting requiring no identity.
 
-## 2.11.0 — AgentSteward brand upgrade and truthful data governance
+## 2.11.0 — AgentSteward Brand Upgrade and Truthful Data Governance
 
-- Renamed the product, package names, Docker services/containers, SDK examples, API identifiers, event attributes and Git security references uniformly to AgentSteward; removed the old product identity.
-- First startup no longer auto-registers a sample repository; built-in Demo projects detected in old data do not enter the project list either.
-- Repository registration now uses a system folder picker; the frontend previews and filters the files before uploading them as a copy into the platform workspace, with no need to manually enter a server-side path.
-- Clarified that browser directory import does not sync subsequent file changes on the user's machine; live watching of the original directory requires an admin to mount a server-side workspace.
-- Directory import supports at most 2,500 files, 2 MiB per file and 100 MiB total; server-side streaming storage rejects immediately once the total limit is reached, instead of first buffering the oversized request entirely in memory.
-- Removed the derived default health score for no-data scenarios; shows N/A when there is no feature/quality evidence, and missing evidence is never presented as a perfect score.
+- Renamed the product, package name, Docker services/containers, SDK examples, API identifiers, event attributes, and Git security references uniformly to AgentSteward; removed the old product branding.
+- No longer auto-registers the sample repository on first startup; built-in Demo projects recognized in legacy data do not appear in the project list either.
+- Repository registration now uses the system folder picker: the front end previews and filters files, then uploads them as a workspace copy in the platform; no manual server-side path entry is needed.
+- Made explicit that browser directory imports do not sync later file changes on the user's machine; real-time watching of the original directory requires an admin-mounted server-side workspace.
+- Directory imports support up to 2,500 files, 2 MiB per file, and 100 MiB total; server-side streaming storage rejects immediately once the total limit is reached, avoiding buffering the whole oversized request in memory first.
+- Removed the inferred default health index for no-data scenarios; N/A is shown when there is no functional/quality evidence, and missing evidence must not be presented as a score of 100.
 - The Dashboard shows a real empty state when there are no observed events; the footer connection status now reflects the actual event-stream connection state.
-- Added regression tests verifying that sample projects are not auto-registered, Dashboard metrics come from the current repository, and the health score is not computed when there is no evidence.
+- Added regression tests verifying that sample projects are not auto-registered, Dashboard metrics come from the current repository, and the health index is not computed without evidence.
 
 ## 2.9.0 — Continuous Health Governance Hardening
 
@@ -88,66 +129,66 @@
 - Hardened HMAC hex validation before constant-time signature comparison.
 - Added regression tests for state-only tampering, signature stripping, malformed signatures, stale proofs, debt reopening and scan status.
 
-## 2.7.0 — Feature integrity proofs, runtime contract gates and signed audit anchors
+## 2.7.0 — Feature Integrity Proofs, Runtime Contract Gates, and Signed Audit Anchors
 
-### Feature integrity proofs
-- Added versioned feature contracts binding business acceptance criteria, enabled test cases, runtime environment/services, evidence validity periods and candidate Commits.
-- Added Commit-bound feature integrity proofs linking the candidate Git Commit, contract digest, feature-profile version, Git Blob source-file fingerprints, per-case test results and runtime differentials.
-- Proof records must be exactly associated with the `proof.generated` audit event; after a contract or feature-profile change, old proofs are retained as history and explicitly invalidated, and must not continue to serve as credentials for the current version.
-- Risk waivers now require per-item confirmation by `findingId`; test failures, runtime regressions, Commit mismatches, stale evidence and incomplete source fingerprints are explicitly non-waivable.
+### Feature Integrity Proofs
+- Added versioned feature contracts binding business acceptance criteria, enabled test cases, runtime environments/services, evidence validity periods, and candidate Commits.
+- Added Commit-bound feature integrity proofs associating the candidate Git Commit, contract digest, feature-profile version, Git Blob source-file fingerprints, per-case test results, and runtime differentials.
+- Proof records must be exactly associated with the `proof.generated` audit event; after a contract or feature-profile change, old proofs are kept as history and explicitly invalidated, and must not continue to serve as credentials for the current version.
+- Risk waivers now require per-`findingId` confirmation; test failures, runtime regressions, Commit mismatches, stale evidence, and incomplete source fingerprints are explicitly non-waivable.
 
-### Runtime contract gates
-- Feature contracts can independently set thresholds for Span error-rate increase, P95 latency increase and business failure-rate increase.
-- Applications can be required to explicitly report `agentsteward.outcome=success/failure`; when sufficient business-outcome evidence is missing, the case enters manual review instead of being misclassified as stable.
-- Sample, candidate Commit, service, environment, evidence freshness, version identity and latency-histogram integrity all participate in the gate.
+### Runtime Contract Gates
+- Feature contracts can set thresholds independently for Span error-rate increase, P95 latency increase, and business failure-rate increase.
+- Applications can be required to report `agentsteward.outcome=success/failure` explicitly; when sufficient business-outcome evidence is missing, the case goes to manual review and is never mistaken for stable.
+- Samples, candidate Commits, services, environments, evidence freshness, version identity, and latency-histogram completeness all participate in the gating.
 
-### Audit-ledger hardening
-- Audit events support per-entry HMAC-SHA256 signing with `AGENTSTEWARD_AUDIT_HMAC_KEY` (key at least 32 bytes).
-- Added an independent ledger-head anchor sidecar that detects tail-event deletion, ledger truncation, signature stripping and anchor rollback.
-- After tampering is detected, verification operations do not rewrite anchors; contract and approval write operations continue to fail closed.
-- Files and anchors are persisted with temp files, fsync, tightened permissions and atomic rename.
+### Audit Ledger Hardening
+- Audit events support per-entry HMAC-SHA256 signing via `AGENTSTEWARD_AUDIT_HMAC_KEY` (key at least 32 bytes).
+- Added an independent ledger-header anchor sidecar that detects event-tail deletion, ledger truncation, signature stripping, and anchor rollback.
+- Validation operations do not rewrite anchors after tampering is detected; contract and approval writes remain fail-closed.
+- Files and anchors are persisted via temp files, fsync, tightened permissions, and atomic rename.
 
 ### Verification
-- Added tests for runtime-threshold blocking, mandatory business-outcome instrumentation, wrong HMAC keys, log-tail truncation, signature stripping and independent-anchor deletion.
-- Note: a lost or changed HMAC key makes signed ledgers unverifiable; this release does not provide automatic key rotation. High-assurance deployments should host the key in a Secret Manager and periodically copy anchors to external immutable storage.
+- Added tests for runtime threshold blocking, mandatory business-outcome instrumentation, wrong HMAC keys, log-tail truncation, signature stripping, and standalone anchor deletion.
+- Note: losing or changing the HMAC key makes signed ledgers unverifiable; this release does not provide automatic key rotation. High-assurance deployments should store the key in a Secret Manager and periodically copy anchors to external immutable storage.
 
-## v2.5.0 — Smart regression governance reliability and idempotency enhancements
+## v2.5.0 — Smart Regression Governance Reliability and Idempotency Enhancements
 
-### Additions and improvements
-- Feature test-coverage statistics exclude disabled/not-yet-implemented cases, so unverified drafts no longer inflate coverage.
-- Multiple model-generated test drafts are matched precisely by `draftId`; unmatched drafts retain the rule-generated result.
-- Bounded the context size of a single model test-draft generation; anything beyond the limit continues with deterministic rule-based drafts.
-- Test-draft approval uses stable test-case IDs, supporting duplicate requests and mid-way recovery without duplicate registration.
-- Fix suggestions only accept "strong/highly related" evidence; for possible or insufficient evidence, manual root-cause investigation is required first.
-- Fix tasks inherit the allowlisted verification commands of the affected features' enabled tests, supporting non-Node projects such as pytest.
-- Re-approving a fix suggestion returns the existing task instead of creating duplicate task plans.
-- The Dashboard shows the verification command used by the fix task and gates the suggestion entry on evidence strength.
-- Added targeted tests for disabled-test coverage, model-draft pairing, duplicate approvals, evidence thresholds and command inheritance.
+### Additions and Optimizations
+- Feature test coverage statistics exclude disabled/pending cases, so unverified drafts cannot inflate coverage.
+- Multiple model-generated test drafts are matched precisely by `draftId`; unmatched drafts keep the rule-generated results.
+- Limits the context size of a single model-generated test draft; anything beyond the limit falls back to deterministic rule-based drafts.
+- Test draft approval uses stable test-case IDs, supporting repeated requests and mid-way recovery without duplicate registration.
+- Fix suggestions accept only "strong/highly correlated" evidence; possible correlation or insufficient evidence requires manual root-cause investigation first.
+- Fix tasks inherit the allowlisted verification command of the affected feature's enabled tests, supporting non-Node projects such as pytest.
+- Re-approving a fix suggestion returns the existing task, preventing duplicate task-plan creation.
+- The Dashboard shows the verification command used by fix tasks and gates the suggestion entry point by evidence strength.
+- Added targeted tests for disabled-test coverage, model draft pairing, duplicate approval, evidence thresholds, and command inheritance.
 
-### Security boundaries
-- Generated test code remains a draft awaiting review: it is never written to the repository or executed automatically.
-- Any new test still requires precise per-case passes in an isolated Runner and Commit binding before it can be enabled.
-- Low-confidence associations are never escalated into automatic fixes; all fixes still require human approval and must pass the standard task-plan approval again.
+### Security Boundaries
+- Generated test code remains a draft awaiting review; it is not written to the repository or executed automatically.
+- Any new test still requires an isolated Runner to pass precisely per test case and to be bound to a Commit before it can be enabled.
+- Low-confidence correlations are never escalated into automatic fixes; all fixes still require manual approval and must pass the standard task-plan approval again.
 
-## v2.4.0 — Intelligent test generation, cross-feature regression correlation and controlled fixes
+## v2.4.0 — Intelligent Test Generation, Cross-Feature Regression Correlation, and Controlled Fixes
 
 ### Additions
-- Added a smart regression-governance workbench integrating test-design drafts, cross-feature anomaly-correlation analysis and fix-task suggestions.
-- Test-design drafts are generated from task-affected features, affected symbols, historical case-coverage gaps and runtime differential anomalies.
-- An optional OpenAI-compatible model can assist in refining test preconditions, steps, assertions and code drafts; without a configured model, structured rule-based generation is used.
-- Test-design drafts require human approval; approval only creates disabled feature-test records and separate test-implementation tasks, and never writes to the repository or executes generated code automatically.
-- Added an explicit per-item verification entry point where the trusted Runner validates disabled test drafts; the platform only allows manual test enablement after the Runner returns the exact `testCaseId`, per-case `passed` status and Git Commit.
-- Added cross-feature regression-correlation analysis combining static feature impact, runtime nested Spans, candidate Commits, service/environment consistency and historical per-case test failures.
-- Clear regressions highly correlated across multiple evidence sources can freeze the related tasks and raise a severe alert requiring engineering-owner confirmation.
-- Added fix-task suggestions with a human approval flow; approval only creates a regular task plan and reuses the existing closed loop of isolated Worktrees, verification Runner, human approval and Git security integration.
-- Added persistent storage for engineering intelligence profiles and dedicated automated tests.
+- Added a smart regression governance workbench integrating test-design drafts, cross-feature anomaly correlation analysis, and fix-task suggestions.
+- Generates test-design drafts from task-affected features, affected symbols, historical case-coverage gaps, and runtime differential anomalies.
+- Supports an optional OpenAI-compatible model to help refine test preconditions, steps, assertions, and code drafts; when no model is configured, structured rules are used for generation.
+- Test-design drafts must be manually approved; approval only creates disabled feature-test records and a separate test-implementation task, and never writes to the repository or executes generated code automatically.
+- Added an explicit single-item verification entry point for trusted Runners to validate disabled test drafts; the platform allows manual test enablement only after the Runner returns the exact `testCaseId`, per-case `passed`, and Git Commit.
+- Added cross-feature regression correlation analysis combining static feature impact, runtime nested spans, candidate Commits, service/environment consistency, and historical per-case test failures.
+- For clear regressions highly correlated across multiple evidence sources, the related tasks can be frozen with a severe alert generated, requiring confirmation from the engineering lead.
+- Added fix-task suggestions with a manual approval flow; approval only creates a regular task plan, reusing the existing closed loop of isolated Worktree, verification Runner, manual approval, and Git security integration.
+- Added persistent storage for engineering intelligence profiles and targeted automated tests.
 
-### Security boundaries
-- Model-generated test code is always an unexecuted draft and is never written or run directly by the platform.
-- Test cases are disabled by default; they cannot be enabled without precise per-case results and the corresponding Commit.
-- Cross-feature analysis outputs "correlation degree", not a formal causal proof; low-evidence situations explicitly show insufficient evidence.
-- Fix suggestions require human approval; after approval they still pass the standard task-plan approval and secure-development flows, and never auto-create secure worktrees or move the main branch.
-- Regressions without sufficient runtime-correlation evidence are not root-caused by guessing, and no high-confidence freeze is triggered automatically.
+### Security Boundaries
+- Model-generated test code is always an unexecuted draft: it is never written or run directly by the platform.
+- Test cases are disabled by default; they cannot be enabled without exact per-case results and the corresponding Commit.
+- Cross-feature analysis outputs "correlation strength" and never claims formal causal proof; low-evidence cases explicitly show insufficient evidence.
+- Fix suggestions require manual approval and, once approved, still must pass standard task-plan approval and the secure development process; no safe worktree is created or main branch moved automatically.
+- For regressions with insufficient runtime correlation evidence, no root cause is guessed and no high-confidence freeze is triggered automatically.
 
 ## 2.2.0
 

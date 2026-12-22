@@ -1343,3 +1343,82 @@ h1 em { color: #65dbe7; font-style: normal; }
 .architecture-evidence { padding:12px 16px; border-bottom:1px solid #31566a; color:#b8d9e8; font-size:12px; overflow-wrap:anywhere; }
 .architecture-evidence details { margin-top:8px; max-height:240px; overflow:auto; }
 .architecture-evidence summary { cursor:pointer; color:#77cbdc; }
+.focus-nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;padding:12px 16px;color:#94bbce}
+.focus-nav strong{flex:1;min-width:140px;color:#dcf6ff;overflow-wrap:anywhere}
+.focus-nav button{background:#123448;border:1px solid #2c6a80;border-radius:6px;color:#81e2ec;padding:7px 10px;cursor:pointer}
+.focus-nav button:disabled{opacity:.4;cursor:default}
+.architecture-empty-prompt h3{overflow-wrap:anywhere}
+.index-progress-panel .index-progress-top span{font:600 14px/1.5 system-ui;color:#94e6ee;letter-spacing:.02em}.index-progress-panel .index-progress-top{flex-wrap:wrap}.index-phase.active{color:#65e7ee;font-weight:700}
+.code-architecture-page .code-architecture-layout{display:flex;flex-direction:column;gap:16px;min-width:0}
+.code-architecture-page .code-architecture-metrics{order:2}
+.code-architecture-page .code-architecture-foot{order:3}
+.code-architecture-heading p,.code-architecture-heading .eyebrow{display:none}
+.code-architecture-heading h1{font-size:23px;margin:0}
+.code-architecture-graph .project-cytoscape-viewport{height:max(480px,calc(100dvh - 345px));background-color:#071726}
+.map-trail,.map-filter{display:flex;align-items:center;gap:9px;padding:10px 16px;flex-wrap:wrap;color:#88cbdc;font-size:14px}
+.map-trail{border-bottom:1px solid #234158;background:linear-gradient(100deg,#10334a,#091827)}
+.map-trail button,.map-filter input{border:1px solid #2b536b;border-radius:7px;color:#deefff;background:#0d2436;padding:7px 12px;font-size:14px;cursor:pointer;overflow-wrap:anywhere}
+.map-trail button:first-of-type{font-weight:700;font-size:18px;border:none;background:none;padding-left:0}
+.map-trail button:hover,.map-trail .map-expand{color:#86f2ee;border-color:#318795}
+.map-expand,.map-filter input{margin-left:auto}
+.map-filter input{cursor:text;max-width:100%}
+.map-results{max-height:120px;overflow:auto}
+.project-graph-shell .project-graph-controls button{font-size:14px;min-height:30px;width:auto;padding:0 10px}
+.project-graph-shell .project-graph-tip{font-size:14px;color:#aacada;overflow-wrap:anywhere}
+.map-expanded .code-architecture-graph{position:fixed;inset:0;z-index:9999;background:#071521;overflow:auto;border-radius:0}
+.map-expanded .code-architecture-graph .project-cytoscape-viewport{height:calc(100dvh - 214px)}
+body:has(.map-expanded){overflow:hidden}
+@media(max-width:760px){.map-filter span,.project-graph-controls>span{display:none}.project-graph-controls{flex-wrap:wrap}.map-trail,.map-filter{padding:8px}.map-filter input{width:145px}}
+/* Architecture workspace. The master and dock scroll independently. */
+.page-content:has(.studio){max-width:none;padding:12px 16px}
+.code-architecture-page .code-architecture-layout.studio{display:grid;grid-template-columns:minmax(0,1fr) clamp(390px,32vw,640px);height:calc(100dvh - 150px);min-height:510px;gap:12px}
+.code-architecture-page .studio.single{grid-template-columns:minmax(0,1fr)}
+.map-expanded .code-architecture-layout.studio{position:fixed;inset:0;z-index:9999;background:#06131f;height:100dvh;padding:10px}
+.map-expanded .studio .master{position:relative;inset:auto;z-index:auto}
+.studio .master,.studio-dock:not([hidden]),.studio .master .project-graph-shell{display:flex;min-width:0;min-height:0;flex-direction:column}
+.studio .master .project-graph-shell,.studio .master .project-cytoscape-viewport{flex:1;min-height:0;height:auto}
+.studio .master .map-filter span{font-size:13px;color:#ffc67d}
+.studio .map-filter input{width:154px}
+.studio .map-trail{gap:5px;padding:9px 12px;font-size:12px}
+.studio .map-trail button{padding:6px 8px;font-size:13px}
+.studio .master .map-trail button:first-of-type{font-size:17px}
+.studio .project-graph-controls>span{display:none}
+.studio .project-graph-controls{justify-content:flex-end}
+.studio .master .project-graph-tip{min-height:30px;font-size:12px}
+.studio [hidden]{display:none!important}
+.studio-dock{border:1px solid #24506a;overflow:hidden;background:#081928}
+.dock-nav{display:flex;gap:4px;flex-wrap:wrap;padding:9px;background:#10283a;border-bottom:1px solid #204259}
+.dock-nav button,.path-list button{color:#b2cada;border:1px solid transparent;background:transparent;padding:7px 9px;border-radius:6px;cursor:pointer;font-size:14px}
+.dock-nav button[aria-pressed=true],.path-list button:hover,.dock-nav button:hover{color:#afffff;border-color:#297b89;background:#123f51}
+.dock-scroll{flex:1;min-width:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:10px;overflow-wrap:anywhere}
+.path-list{display:grid}.path-list button{text-align:left;border-bottom:1px solid #1d3447;overflow-wrap:anywhere}
+.dock-scroll .project-cytoscape-viewport{height:310px}
+.dock-scroll .project-graph-shell{padding:0 0 10px}
+.dock-scroll .project-graph-tip{font-size:12px}
+.dock-scroll .code-architecture-metrics,.linked-tool :is(.metrics-grid,.health-kpi-grid,.feature-overview-grid,.telemetry-overview-grid,.dashboard-signal-row){grid-template-columns:repeat(2,minmax(0,1fr))}
+.linked-tool :is(.workspace-grid,.control-plane-grid,.safety-grid,.task-workspace-grid,.feature-main-grid,.assurance-layout,.impact-detail-grid,.runtime-lower-grid,.differential-main-grid,.health-main-grid,.trace-layout,.functional-delta-grid,.impact-flow-grid,.engineering-draft-grid,.assurance-runtime-grid,.impact-target-controls,.differential-form-grid,.feature-form-grid){grid-template-columns:minmax(0,1fr);display:grid}
+.linked-tool :is(.page-intro,.control-page-intro,.panel-header,.intro-actions,.health-hero-grid,.panel-tools){flex-wrap:wrap;gap:8px}
+.linked-tool :is(.architecture-panel,.page-intro,.metrics-grid){display:none}
+.linked-tool .workspace-grid{display:flex;flex-direction:column}
+.linked-tool .activity-panel{order:-2}
+.linked-tool .change-panel{order:-1}
+.linked-tool :is(.panel,.control-page,.health-page,.quality-drawer){min-width:0;max-width:100%;overflow:auto}
+.linked-tool .drawer-backdrop,.linked-tool .quality-drawer{position:static;display:block;width:100%;height:auto;background:transparent;box-shadow:none;backdrop-filter:none}
+.linked-tool :is(select,input,textarea){max-width:100%;min-width:0}
+.linked-tool .control-page-intro h1{font-size:20px}
+@media(max-width:1100px){
+.code-architecture-page .code-architecture-layout.studio:not(.single){grid-template-columns:1fr;grid-template-rows:52% 1fr;min-height:740px}
+.studio .master .map-filter,.studio .master .map-trail{padding:5px 9px}
+.studio .master .project-graph-tip{display:none}
+}
+.studio .master .map-trail .map-expand{margin:0}
+.studio .scope-links{width:100%;padding:10px;background:#432f19;color:#ffd088;border:1px solid #745129;border-radius:7px;cursor:pointer}
+.studio .path-list label{color:#adc6df;font-size:13px;padding:12px 6px}
+.studio .source-lines{position:relative}
+.studio .source-lines mark{display:block;min-width:max-content;color:#ffdf95;background:#45321e;border-left:3px solid #ffa637}
+@media(min-width:1101px){.app-shell:has(.studio) .sidebar{width:192px;min-width:192px;height:100dvh;overflow:auto;padding:16px 8px}.app-shell:has(.studio) .sidebar .brand-caption{display:none}.app-shell:has(.studio) .sidebar .brand-block{padding-bottom:14px}}
+.studio .view-picker{padding:7px;background:#102d42;border:1px solid #36738c;border-radius:6px;color:#a3f1fa;cursor:pointer;font-size:13px}
+.map-selection{display:flex;align-items:center;gap:10px;padding:0 16px;height:30px;font-size:13px;color:#89aabf;white-space:nowrap;overflow:auto}
+.map-selection strong{color:#d5f3ff;overflow:hidden;text-overflow:ellipsis;min-width:44px}
+.map-selection button{color:#77e9e4;border:0;background:transparent;cursor:pointer;padding:0}
+@media(max-width:650px){.studio .master .map-trail span,.map-selection span{display:none}.studio .master .map-trail button:first-of-type{font-size:14px}.studio .master .map-trail button{padding:5px}.map-expanded .code-architecture-layout.studio:not(.single){min-height:0;grid-template-rows:minmax(300px,54%) 1fr;overflow:auto}}

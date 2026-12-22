@@ -164,7 +164,7 @@ function sourceSymbolDescriptor(declaration, root, api) {
  * The function never executes project code. Dynamic dispatch and unresolved symbols
  * are counted explicitly rather than guessed.
  */
-export async function buildTypeScriptCallGraph(root, filePaths = []) {
+export async function buildTypeScriptCallGraph(root, filePaths = [], report) {
   if (!ts) return { available: false, parser: 'unavailable', nodes: [], edges: [], referenceEdges: [], fileEdges: [], unresolvedCalls: 0, reason: 'typescript dependency is not installed' };
   const absoluteRoot = path.resolve(root);
   const candidates = filePaths
@@ -237,6 +237,8 @@ export async function buildTypeScriptCallGraph(root, filePaths = []) {
         fileEdges.set(key, { source: sourcePath, target: targetPath, kind: 'import', specifier, line, confidence: 'high', resolver: 'typescript-module-resolution' });
       } catch { /* unresolved module remains an explicit blind spot */ }
     };
+    let visited = 0;
+    let lastReport = 0;
     for (const sourceFile of program.getSourceFiles()) {
       const absolute = path.resolve(sourceFile.fileName);
       if (!candidateFiles.has(absolute)) continue;
@@ -320,6 +322,12 @@ export async function buildTypeScriptCallGraph(root, filePaths = []) {
         ts.forEachChild(node, (child) => visit(child, currentOwner));
       };
       visit(sourceFile, null);
+      visited++;
+      if (report && (visited === candidates.length || Date.now() - lastReport >= 80)) {
+        lastReport = Date.now();
+        report(visited, candidates.length);
+        await new Promise(resolve => setImmediate(resolve));
+      }
     }
     const maxNodes = 12_000, maxCalls = 40_000, maxReferences = 60_000, maxFiles = 20_000;
     const unresolvedCallSitesTruncated = unresolvedCalls > unresolvedCallSites.length;

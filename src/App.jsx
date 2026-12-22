@@ -1,6 +1,7 @@
-import { projectGraph, fileNeighborhood } from './architectureGraph.js';
+import { uploadFolder } from './upload.js';
+import { linkGroups, evidencePaths, folderGraph, fileFocus, projectGraph, fileNeighborhood } from './architectureGraph.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import cytoscape from 'cytoscape';
+const loadGraphEngine = () => import('cytoscape');
 import {
   Activity, AlertTriangle, ArrowDownRight, ArrowUpRight, Bot, Boxes, BrainCircuit, Braces, BookOpen, ClipboardList, ListChecks, TestTube2,
   Check, CheckCircle2, ChevronDown, ChevronRight, CircleDot, Clock3, Code2,
@@ -32,7 +33,23 @@ async function api(path, options = {}) {
   return data;
 }
 
+const views = {architecture:'架构导航',dashboard:'实时监控',tasks:'任务计划',features:'功能清单',
+  impact:'影响分析',runtime:'运行时证据',differential:'功能差异',intelligence:'工程智能',
+  assurance:'功能保障',health:'持续健康',quality:'质量与风险'};
+const EvidenceContext = React.createContext(null);
+function useEvidence(data) {
+  const context = React.useContext(EvidenceContext);
+  useEffect(() => {
+    if (!context) return;
+    const paths = evidencePaths(data, context.index);
+    context.send(current => current.view === context.view && current.paths.length === paths.length &&
+      paths.every((path,i) => current.paths[i] === path) ? current : { view: context.view, paths });
+  }, [data, context]);
+}
+
 function App() {
+  const [transfer, setTransfer] = useState(null);
+  const [listError, setListError] = useState('');
   const [projects, setProjects] = useState([]);
   const [projectsLoaded, setProjectsLoaded] = useState(false);
   const [projectId, setProjectId] = useState('');
@@ -60,8 +77,7 @@ function App() {
   const [analyzing, setAnalyzing] = useState(false);
   const [testingLlm, setTestingLlm] = useState(false);
   const [connected, setConnected] = useState(false);
-  const [search, setSearch] = useState('');
-  const [showQuality, setShowQuality] = useState(false);
+
   const [qualityPolicy, setQualityPolicy] = useState({ blockOnHigh: true, maxMedium: 0, requireTests: false, minCoverage: null });
   const [safety, setSafety] = useState(null);
   const [safetyAdminToken, setSafetyAdminToken] = useState(() => window.sessionStorage.getItem('agentsteward.adminToken') || '');
@@ -78,11 +94,20 @@ function App() {
     toastTimer.current = setTimeout(() => setToast(''), 3200);
   }, []);
 
+  useEffect(() => {
+    if (projectId) try { localStorage.setItem('agentsteward.project', projectId); } catch {}
+  }, [projectId]);
   const loadProjects = useCallback(async () => {
     try {
       const data = await api('/projects');
       setProjects(data.projects || []);
-      setProjectId((current) => current || data.projects?.[0]?.id || '');
+      setListError('');
+      let recent;
+      try { recent = localStorage.getItem('agentsteward.project'); } catch {}
+      setProjectId(current => [current, recent].find(id => data.projects?.some(p => p.id === id)) || data.projects?.[0]?.id || '');
+    } catch (error) {
+      setListError(error.message);
+      throw error;
     } finally { setProjectsLoaded(true); }
   }, []);
 
@@ -166,6 +191,7 @@ function App() {
     setDashboard((current) => current?.project?.id === projectId ? current : null);
     setDashboardLoading(true);
 
+    let progressPollDelay = 220;
     const pollIndex = async () => {
       try {
         const [statusPayload, previewPayload] = await Promise.all([
@@ -192,7 +218,8 @@ function App() {
           await loadDashboard(projectId);
           return;
         }
-        timer = setTimeout(pollIndex, 900);
+        timer = setTimeout(pollIndex, progressPollDelay);
+        progressPollDelay = Math.min(1000, progressPollDelay + 180);
       } catch (error) {
         if (stopped) return;
         setDashboardError(error.message || '无法读取代码索引状态');
@@ -279,9 +306,7 @@ function App() {
   const selectedEvent = useMemo(() => dashboard?.events.find((event) => event.id === selectedEventId) || dashboard?.traces?.flatMap((trace) => trace.events || []).find((event) => event.id === selectedEventId) || null, [dashboard, selectedEventId]);
   const selectedTrace = useMemo(() => dashboard?.traces?.find((trace) => trace.traceId === selectedTraceId) || null, [dashboard, selectedTraceId]);
   const currentProject = dashboard?.project;
-  const modules = dashboard?.architecture.modules || [];
-  const currentModule = modules.find((module) => module.id === selectedModule) || modules[0];
-  const visibleModules = modules.filter((module) => `${module.name} ${module.path}`.toLowerCase().includes(search.toLowerCase()));
+
 
   const fileRequestRef = useRef(0);
   useEffect(() => { fileRequestRef.current += 1; }, [projectId]);
@@ -300,13 +325,14 @@ function App() {
   }, [projectId]);
 
   useEffect(() => {
-    if (selectedEvent?.filePath) openFile(selectedEvent.filePath, true);
-  }, [selectedEventId, selectedEvent?.filePath, openFile]);
+    if (activePage === 'dashboard' && selectedEvent?.filePath) openFile(selectedEvent.filePath, true);
+  }, [activePage, selectedEventId, selectedEvent?.filePath, openFile]);
 
   const selectFolder = (event) => {
     const selectedFiles = Array.from(event.target.files || []);
     event.target.value = '';
-    if (!selectedFiles.length) return;
+    if (!selectedFiles.length || transfer !== null || busy) return;
+    setSelectedFolder(null);
     const firstRelative = selectedFiles[0].webkitRelativePath || selectedFiles[0].name;
     const folderName = firstRelative.includes('/') ? firstRelative.split('/')[0] : '本地代码库';
     const ignoredDirectories = new Set(['.git', 'node_modules', 'dist', 'build', '.next', '.nuxt', '.output', 'coverage', '.venv', 'venv', '__pycache__', '.idea', '.vscode', '.turbo']);
@@ -329,24 +355,30 @@ function App() {
     if (!files.length) { notify('所选目录中没有可导入的代码或配置文件'); return; }
     if (files.length > 2500) { notify(`筛选后仍有 ${files.length} 个文件，超过 2,500 个文件上限；请排除更多目录后重试`); return; }
     if (totalBytes > 100 * 1024 * 1024) { notify('筛选后的代码文件超过 100 MB，请排除大型资源或拆分导入'); return; }
-    setSelectedFolder({ name: folderName, files, totalBytes, ignoredCount, oversizedCount });
-    setPathForm((current) => ({ ...current, name: current.name || folderName }));
-    if (dashboard) setActiveModal('register');
-    else notify(`已选择 ${folderName}：${files.length} 个可导入文件`);
+    const folder = { name: folderName, files, totalBytes, ignoredCount, oversizedCount };
+    const name = pathForm.name === selectedFolder?.name ? folderName : pathForm.name.trim() || folderName;
+    setSelectedFolder(folder);
+    setPathForm({ name });
+    void registerPath(event, folder, name);
   };
 
-  const registerPath = async (event) => {
+  const registerPath = async (event, folder = selectedFolder, name = pathForm.name) => {
     event.preventDefault();
-    if (!selectedFolder?.files?.length) { notify('请先浏览并选择本地代码文件夹'); return; }
+    if (transfer !== null || busy || !folder?.files?.length) return;
     setBusy(true);
+    setTransfer(0);
+    loadGraphEngine().catch(() => {});
     try {
+      // Paint the workspace before building a large multipart body.
+      await new Promise(resolve => setTimeout(resolve, 0));
       const form = new FormData();
-      form.append('name', pathForm.name.trim() || selectedFolder.name);
-      for (const item of selectedFolder.files) {
+      form.append('name', name.trim() || folder.name);
+      for (const item of folder.files) {
         form.append('files', item.file, item.file.name);
         form.append('paths', item.relativePath);
       }
-      const data = await api('/projects/upload', { method: 'POST', body: form });
+
+      const data = await uploadFolder(form, setTransfer);
       // The upload response already contains the durable project identity. Never
       // make navigation depend on a secondary project-list refresh succeeding.
       // Code indexing runs in the background; Dashboard joins the same index job.
@@ -363,12 +395,11 @@ function App() {
       loadProjects().catch(() => {});
       notify('已进入代码架构解析工作台，模块图谱与解析进度将实时更新');
     } catch (error) { notify(error.message); }
-    finally { setBusy(false); }
+    finally { setTransfer(null); setBusy(false); }
   };
 
   const retryProjectIndex = async () => {
     if (!projectId) return;
-    setDashboard(null);
     setDashboardError('');
     setDashboardLoading(true);
     setIndexStatus({ status: 'queued', stage: '重新建立代码索引', progress: 0 });
@@ -607,6 +638,15 @@ function App() {
     }, '已生成并验证回滚候选；主分支未修改，可通过 PR 审核恢复');
   };
 
+  if (transfer !== null) return <div className="index-workspace"><main className="index-workspace-main" role="status">
+    <div className="index-workspace-heading"><div><div className="eyebrow">AGENTSTEWARD / CODE MAP</div>
+      <h1>{pathForm.name || selectedFolder.name}<em> · 代码架构</em></h1>
+      <p>{fmt(selectedFolder.files.length)} 个文件 · {formatBytes(selectedFolder.totalBytes)} · 接收后自动解析并绘制依赖图</p></div></div>
+    <section className="index-progress-panel"><div className="index-progress-top"><div><span>{transfer === 100 ? '上传完成，正在建立项目清单' : '正在上传代码'}</span><b>{transfer}%</b></div></div>
+      <div className="index-progress-track" role="progressbar" aria-label="上传进度" aria-valuenow={transfer}><i style={{width: transfer + '%'}} /></div>
+      <div className="index-phase-row">{['上传代码','建立清单','解析源码','构建依赖','生成架构'].map((label,i) =>
+        <div key={label} className={'index-phase ' + (i === 0 && transfer === 100 ? 'done' : i === Number(transfer === 100) ? 'active' : '')}><i>{i === 0 && transfer === 100 ? '✓' : ''}</i>{label}</div>)}</div></section>
+  </main></div>;
   if (!dashboard) {
     if (!projectsLoaded) return <div className="boot-screen"><div className="boot-mark"><Braces size={30} /></div><div className="boot-title">AGENTSTEWARD</div><div className="boot-sub">正在建立软件工程可观测视图</div><div className="boot-loader"><span /></div></div>;
     if (projectId) return <ArchitectureIndexWorkspace
@@ -630,7 +670,7 @@ function App() {
         onSelectProject={(id) => { setProjectId(id); setActivePage('architecture'); }}
         busy={busy}
         toast={toast}
-        errorMessage={dashboardError}
+        errorMessage={listError || dashboardError}
         onRefresh={() => loadProjects().catch((error) => notify(error.message))}
         onSettings={() => setActiveModal('llm')}
       />
@@ -640,7 +680,6 @@ function App() {
 
   }
 
-  const selectedModuleFiles = (currentModule?.files || []).filter((file) => !search || file.path.toLowerCase().includes(search.toLowerCase()));
   const activeAgentCount = dashboard.agents.filter((agent) => ['running', 'working', 'active'].includes(agent.status)).length;
 
   return (
@@ -661,7 +700,7 @@ function App() {
         <button className={`side-item ${activePage === 'intelligence' ? 'active' : ''}`} onClick={() => setActivePage('intelligence')}><BrainCircuit size={17} /><span>智能回归治理</span><span className="side-count">AI QA</span></button>
         <button className={`side-item ${activePage === 'assurance' ? 'active' : ''}`} onClick={() => setActivePage('assurance')}><ShieldCheck size={17} /><span>功能完整性证明</span><span className="side-count">{featureData?.features?.length || 0}</span></button>
         <button className={`side-item ${activePage === 'health' ? 'active' : ''}`} onClick={() => setActivePage('health')}><Activity size={17} /><span>持续健康治理</span><span className="side-count">HEALTH</span></button>
-        <button className="side-item" onClick={() => setShowQuality(true)}><ShieldCheck size={17} /><span>质量与风险</span><span className="side-count">{dashboard.quality.total}</span></button>
+        <button className={`side-item ${activePage === 'quality' ? 'active' : ''}`} onClick={() => setActivePage('quality')}><ShieldCheck size={17} /><span>质量与风险</span><span className="side-count">{dashboard.quality.total}</span></button>
         <button className="side-item" onClick={() => setActiveModal('integration')}><Network size={17} /><span>智能体接入</span></button>
         <button className="side-item" onClick={() => setActiveModal('llm')}><Sparkles size={17} /><span>模型与策略</span></button>
         <div className="sidebar-divider" />
@@ -697,7 +736,8 @@ function App() {
         </header>
 
         <div className="page-content">
-          {activePage === 'architecture' && <CodeArchitecturePage
+          <CodeArchitecturePage key={projectId} view={activePage} onView={setActivePage}
+            event={selectedEvent}
             project={currentProject}
             architecture={dashboard.architecture}
             summary={dashboard.summary}
@@ -711,7 +751,8 @@ function App() {
             onCloseFile={() => { fileRequestRef.current += 1; setSelectedFile(null); setFileContent(''); setFileLoading(false); }}
             onRescan={rescan}
             onAddProject={() => setActiveModal('register')}
-          />}
+          >
+          {activePage === 'quality' && <QualityDrawer quality={dashboard.quality} onClose={() => setActivePage('architecture')} onOpenFile={openFile} />}
           {activePage === 'dashboard' && <>
           <div className="page-intro">
             <div>
@@ -744,39 +785,6 @@ function App() {
           <SafetyCenter safety={safety} onCheckpoint={createSafetyCheckpoint} onNewTask={() => { if (requireSafetyAdmin()) setActiveModal('safety-task'); }} onSubmitTask={submitSafetyTask} onApproveTask={approveSafetyTask} onConfirmIntegrated={confirmSafetyIntegration} onRejectTask={rejectSafetyTask} onThawTask={thawSafetyTask} onAcknowledgeAlert={acknowledgeSafetyAlert} onRecovery={createRecoveryWorktree} onRecoveryCandidate={createRecoveryCandidate} onSetAdmin={() => {}} onCopy={copyText} />
 
           <div className="workspace-grid">
-            <section className="panel architecture-panel">
-              <div className="panel-header">
-                <div><div className="panel-kicker">CODEBASE INTELLIGENCE</div><h2><Network size={18} /> 全局代码架构</h2><div className="panel-sub">基于文件、符号与导入关系动态构建的软件结构视图</div></div>
-                <div className="panel-tools"><span className="analysis-tag"><ScanSearch size={13} /> 已解析 {fmt(dashboard.architecture.files.length)} 个文件</span><button className="icon-button" onClick={rescan} title="重新扫描"><RefreshCw size={15} /></button></div>
-              </div>
-              <div className="architecture-toolbar">
-                <div className="legend"><span><i className="legend-dot active-dot" />正在改动</span><span><i className="legend-dot idle-dot" />稳定模块</span><span><i className="legend-line" />依赖关系（推断）</span></div>
-                <div className="search-box"><Search size={14} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索模块或文件" /><kbd>⌘ K</kbd></div>
-              </div>
-              <ArchitectureMap
-                modules={visibleModules}
-                edges={dashboard.architecture.edges || []}
-                activeFiles={dashboard.architecture.activeFiles}
-                selectedModule={currentModule?.id}
-                onSelect={(module) => setSelectedModule(module.id)}
-              />
-              <div className="architecture-intel-row"><span><b>{fmt(dashboard.architecture.edges?.length || 0)}</b> 条内部依赖边</span><span><b>{fmt(dashboard.architecture.parseErrors || 0)}</b> 个语法诊断</span><span><b>{dashboard.parser?.typescript ? 'AST' : 'RULES'}</b> JS/TS 解析器</span><span className="intel-note">依赖关系按可解析的项目内相对导入构建</span></div>
-              <div className="module-detail">
-                <div className="module-detail-head">
-                  <div className="module-title"><span className="module-icon"><Boxes size={15} /></span><div><b>{currentModule?.name || '选择代码模块'}</b><small>{currentModule?.path || '—'} · {fmt(currentModule?.lines)} LOC · {currentModule?.symbolCount || 0} 个可识别符号</small></div></div>
-                  <span className="file-count">{currentModule?.fileCount || 0} FILES</span>
-                </div>
-                <div className="file-grid">
-                  {selectedModuleFiles.slice(0, 8).map((file) => {
-                    const isActive = dashboard.architecture.activeFiles.some((active) => active === file.path);
-                    return <button key={file.path} className={`file-chip ${isActive ? 'file-active' : ''} ${selectedFile === file.path ? 'file-selected' : ''}`} onClick={() => openFile(file.path)}><FileCode2 size={14} /><span>{file.path.split('/').slice(1).join('/') || file.path}</span><small>{file.lines}L</small>{isActive && <i />}</button>;
-                  })}
-                  {!selectedModuleFiles.length && <span className="muted-note">没有匹配的文件</span>}
-                </div>
-                {currentModule?.dependencies?.length > 0 && <div className="dependency-row"><span>依赖模块</span>{currentModule.dependencies.map((name) => <button key={name} onClick={() => { const target = modules.find((module) => module.name === name); if (target) setSelectedModule(target.id); }}>{name}<ArrowUpRight size={11} /></button>)}</div>}
-              </div>
-            </section>
-
             <section className="panel activity-panel">
               <div className="panel-header compact">
                 <div><div className="panel-kicker">LIVE AGENT TELEMETRY</div><h2><Radio size={18} /> 智能体协作活动</h2><div className="panel-sub">跨智能体、任务与文件的实时行为流</div></div>
@@ -822,11 +830,11 @@ function App() {
             <section className="panel quality-panel">
               <div className="panel-header compact">
                 <div><div className="panel-kicker">CONTINUOUS QUALITY GATE</div><h2><ShieldCheck size={18} /> 代码质量哨兵</h2><div className="panel-sub">静态规则扫描 · 风险前置发现 · 人机协同审查</div></div>
-                <button className="text-link" onClick={() => setShowQuality(true)}>查看全部 <ArrowUpRight size={12} /></button>
+                <button className="text-link" onClick={() => setActivePage('quality')}>查看全部 <ArrowUpRight size={12} /></button>
               </div>
               <div className="quality-body">
                 <div className="quality-score"><div className="quality-summary-number"><b>{fmt(dashboard.quality.total)}</b><small>扫描发现项</small></div><div className="score-copy"><b>{dashboard.quality.total ? '发现待处理质量信号' : (dashboard.summary.files > 0 ? '当前扫描范围未命中内置规则' : '尚未识别可扫描文件')}</b><span>数据来自当前仓库文件扫描与已导入的外部 SARIF 报告；规则扫描不代表完整安全审计或测试通过</span><div className="score-tags"><span className="tag-high">高危 {dashboard.quality.issues.filter((issue) => issue.severity === 'high').length}</span><span className="tag-mid">中危 {dashboard.quality.issues.filter((issue) => issue.severity === 'medium').length}</span><span className="tag-low">提示 {dashboard.quality.issues.filter((issue) => issue.severity === 'low').length}</span></div></div></div>
-                <div className="quality-recent">{dashboard.quality.issues.slice(0, 3).map((issue) => <button key={issue.id} className="quality-issue" onClick={() => { openFile(issue.filePath); setShowQuality(true); }}><span className={`issue-mark ${issue.severity}`} /><span><b>{issue.title}</b><small>{issue.filePath}:{issue.line}</small></span><ChevronRight size={14} /></button>)}{!dashboard.quality.issues.length && <div className="quality-clean"><CheckCircle2 size={14} /> {dashboard.summary.files > 0 ? '当前扫描范围内没有命中内置规则' : '暂无可扫描文件；请确认所选目录包含源码或配置文件'}</div>}</div>
+                <div className="quality-recent">{dashboard.quality.issues.slice(0, 3).map((issue) => <button key={issue.id} className="quality-issue" onClick={() => { openFile(issue.filePath); setActivePage('quality'); }}><span className={`issue-mark ${issue.severity}`} /><span><b>{issue.title}</b><small>{issue.filePath}:{issue.line}</small></span><ChevronRight size={14} /></button>)}{!dashboard.quality.issues.length && <div className="quality-clean"><CheckCircle2 size={14} /> {dashboard.summary.files > 0 ? '当前扫描范围内没有命中内置规则' : '暂无可扫描文件；请确认所选目录包含源码或配置文件'}</div>}</div>
               </div>
             </section>
           </div>
@@ -854,10 +862,11 @@ function App() {
           {activePage === 'intelligence' && <EngineeringIntelligencePage projectId={projectId} tasks={taskPlans} onNotify={notify} onSetAdmin={() => {}} />}
           {activePage === 'assurance' && <FeatureAssurancePage projectId={projectId} registryData={featureData} adminToken={safetyAdminToken} onNotify={notify} onSetAdmin={() => {}} />}
           {activePage === 'health' && <HealthGovernancePage projectId={projectId} onNotify={notify} onSetAdmin={() => {}} />}
+          </CodeArchitecturePage>
         </div>
       </main>
 
-      {activeModal === 'register' && <Modal title="注册代码库" subtitle="浏览本地项目文件夹，导入实际源码并建立代码索引" onClose={() => setActiveModal('')}><form className="modal-form" onSubmit={registerPath}><label>代码库名称<input required value={pathForm.name} onChange={(event) => setPathForm({ ...pathForm, name: event.target.value })} placeholder="例如：智能客服 Agent 平台" /></label><button type="button" className="ghost-btn" onClick={() => folderInputRef.current?.click()}><Folder size={15} /> 浏览本地文件夹</button><input ref={folderInputRef} type="file" webkitdirectory="" directory="" multiple hidden onChange={selectFolder} />{selectedFolder ? <div className="selected-folder-card"><b><FolderGit2 size={14} /> {selectedFolder.name}</b><span>{fmt(selectedFolder.files.length)} 个待导入文件 · {formatBytes(selectedFolder.totalBytes)}</span>{(selectedFolder.ignoredCount || selectedFolder.oversizedCount) > 0 && <small>排除 {fmt(selectedFolder.ignoredCount)} 个忽略/非代码文件；{fmt(selectedFolder.oversizedCount)} 个超过 2 MB 的文件</small>}</div> : <div className="form-note"><Folder size={15} /> 选择本机代码文件夹即可，无需手动输入路径。平台只导入源码与常见配置文件，排除 Git、依赖缓存、构建目录和隐藏目录。</div>}<div className="form-note"><ShieldCheck size={15} /> 浏览器导入会创建平台管理的工作区副本，不会修改原始文件夹。后续本机文件变化不会自动同步；需要监控服务端原目录时请使用管理员挂载配置。</div><div className="modal-actions"><button type="button" className="ghost-btn" onClick={() => setActiveModal('')}>取消</button><button className="primary-btn" disabled={busy || !selectedFolder?.files?.length}>{busy ? <Loader2 size={15} className="spin" /> : <Plus size={15} />} 注册并解析</button></div></form></Modal>}
+      {activeModal === 'register' && <Modal title="注册代码库" subtitle="确认文件夹即上传并解析，请先移除密钥与敏感配置" onClose={() => setActiveModal('')}><form className="modal-form" onSubmit={registerPath}><label>代码库名称<input required value={pathForm.name} onChange={(event) => setPathForm({ ...pathForm, name: event.target.value })} placeholder="例如：智能客服 Agent 平台" /></label><button type="button" className="ghost-btn" onClick={() => folderInputRef.current?.click()}><Folder size={15} /> 选择文件夹并自动上传</button><input ref={folderInputRef} type="file" webkitdirectory="" directory="" multiple hidden onChange={selectFolder} />{selectedFolder ? <div className="selected-folder-card"><b><FolderGit2 size={14} /> {selectedFolder.name}</b><span>{fmt(selectedFolder.files.length)} 个待导入文件 · {formatBytes(selectedFolder.totalBytes)}</span>{(selectedFolder.ignoredCount || selectedFolder.oversizedCount) > 0 && <small>排除 {fmt(selectedFolder.ignoredCount)} 个忽略/非代码文件；{fmt(selectedFolder.oversizedCount)} 个超过 2 MB 的文件</small>}</div> : <div className="form-note"><Folder size={15} /> 选择本机代码文件夹即可，无需手动输入路径。平台只导入源码与常见配置文件，排除 Git、依赖缓存、构建目录和隐藏目录。</div>}<div className="form-note"><ShieldCheck size={15} /> 浏览器导入会创建平台管理的工作区副本，不会修改原始文件夹。后续本机文件变化不会自动同步；需要监控服务端原目录时请使用管理员挂载配置。</div><div className="modal-actions"><button type="button" className="ghost-btn" onClick={() => setActiveModal('')}>取消</button>{selectedFolder && <button className="primary-btn" disabled={busy}>{busy ? <Loader2 size={15} className="spin" /> : <Plus size={15} />} 重试上传</button>}</div></form></Modal>}
 
       {activeModal === 'llm' && <Modal title="模型与审查策略" subtitle="配置 OpenAI 兼容模型，为代码变更提供上下文理解与审查建议" onClose={() => setActiveModal('')}><form className="modal-form" onSubmit={saveLlm}><label>API Base URL<input value={llm.baseUrl} onChange={(event) => setLlm({ ...llm, baseUrl: event.target.value })} placeholder="https://api.openai.com/v1" /></label><label>模型名称<input value={llm.model} onChange={(event) => setLlm({ ...llm, model: event.target.value })} placeholder="gpt-4o-mini" /></label><label>API Key<input type="password" value={llm.apiKey} onChange={(event) => setLlm({ ...llm, apiKey: event.target.value })} placeholder={llm.apiKeyConfigured ? '已配置密钥，留空则保持不变' : '输入模型 API Key'} /></label><label>温度 <div className="range-row"><input type="range" min="0" max="1" step="0.1" value={llm.temperature ?? 0.2} onChange={(event) => setLlm({ ...llm, temperature: Number(event.target.value) })} /><b>{llm.temperature ?? 0.2}</b></div></label><label className="toggle-row"><span><b>变更发生时自动执行 AI 审查</b><small>开启后，每次文件变更都会将差异片段发送到所配置模型</small></span><input type="checkbox" checked={Boolean(llm.autoAnalyze)} onChange={(event) => setLlm({ ...llm, autoAnalyze: event.target.checked })} /></label><div className="form-note"><LockKeyhole size={15} /> Key 保存在服务端 .data/llm-settings.json，建议部署时使用密钥管理服务，并仅向可信模型端点发送代码。</div><div className="modal-actions"><button type="button" className="ghost-btn" onClick={() => setActiveModal('')}>取消</button><button type="button" className="ghost-btn" onClick={testLlm} disabled={testingLlm}>{testingLlm ? <Loader2 size={14} className="spin" /> : <Radio size={14} />} 测试连接</button><button className="primary-btn" disabled={busy}>{busy ? <Loader2 size={15} className="spin" /> : <Check size={15} />} 保存配置</button></div></form></Modal>}
 
@@ -867,7 +876,6 @@ function App() {
 
       {activeModal === 'quality-policy' && <QualityPolicyModal policy={qualityPolicy} onChange={setQualityPolicy} onSubmit={saveQualityPolicy} onClose={() => setActiveModal('')} busy={busy} />}
       {activeModal === 'integration' && <IntegrationModal projectId={projectId} onClose={() => setActiveModal('')} onCopy={copyText} />}
-      {showQuality && <QualityDrawer quality={dashboard.quality} onClose={() => setShowQuality(false)} onOpenFile={(file) => { openFile(file); setShowQuality(false); }} />}
       {toast && <div className="toast"><CheckCircle2 size={15} />{toast}</div>}
     </div>
   );
@@ -887,6 +895,7 @@ function TaskPlanningPage({ projectId, tasks, onRefresh, onNotify, onSetAdmin })
   const [riskRationale, setRiskRationale] = useState('');
   const [approveCommand, setApproveCommand] = useState('npm test');
   const selected = tasks.find((item) => item.id === selectedId) || tasks[0] || null;
+  useEvidence(selected);
 
   useEffect(() => {
     if (!selectedId && tasks[0]?.id) setSelectedId(tasks[0].id);
@@ -1020,6 +1029,7 @@ function FeatureRegistryPage({ projectId, data, onRefresh, onNotify, onSetAdmin 
   const testCases = data?.testCases || [];
   const testRuns = data?.testRuns || [];
   const selected = features.find((feature) => feature.id === selectedFeatureId) || features[0] || null;
+  useEvidence(selected);
 
   useEffect(() => {
     if (!selectedFeatureId && features[0]?.id) setSelectedFeatureId(features[0].id);
@@ -1093,6 +1103,7 @@ function EngineeringIntelligencePage({ projectId, tasks = [], onNotify, onSetAdm
   const [comparisons, setComparisons] = useState([]);
   const [selectedTaskId, setSelectedTaskId] = useState('');
   const [selectedComparisonId, setSelectedComparisonId] = useState('');
+  useEvidence(tasks.find(t => t.id === selectedTaskId) || data);
   const [busy, setBusy] = useState(false);
   const adminRef = useRef(onSetAdmin);
   const notifyRef = useRef(onNotify);
@@ -1198,6 +1209,7 @@ function FeatureAssurancePage({ projectId, registryData, adminToken, onNotify, o
   const contracts = snapshot.contracts || [];
   const selectedFeature = features.find((item) => item.id === selectedFeatureId) || features[0] || null;
   const selectedContract = contracts.find((item) => item.featureId === (selectedFeature?.id || selectedFeatureId)) || null;
+  useEvidence([selectedFeature, selectedContract]);
   const relatedTests = testCases.filter((item) => (item.featureIds || []).includes(selectedFeature?.id) && item.enabled !== false);
   const attestations = snapshot.attestations || [];
 
@@ -1323,6 +1335,7 @@ function FeatureAssurancePage({ projectId, registryData, adminToken, onNotify, o
 function RuntimeEvidencePage({ projectId, onNotify, onSetAdmin }) {
   const [windowHours, setWindowHours] = useState(24);
   const [evidence, setEvidence] = useState(null);
+  useEvidence(evidence);
   const [busy, setBusy] = useState(false);
   const notifyRef = useRef(onNotify);
   const adminRef = useRef(onSetAdmin);
@@ -1380,6 +1393,7 @@ function RuntimeDifferentialPage({ projectId, onNotify, onSetAdmin }) {
   const [candidateVersion, setCandidateVersion] = useState('');
   const [candidateCommit, setCandidateCommit] = useState('');
   const [selectedComparison, setSelectedComparison] = useState(null);
+  useEvidence([selectedComparison, catalog.features.filter(f => selectedFeatures.includes(f.id))]);
   const [busy, setBusy] = useState(false);
   const adminRef = useRef(onSetAdmin);
   const notifyRef = useRef(onNotify);
@@ -1497,6 +1511,13 @@ function ImpactGraphPage({ projectId, architecture, features, onNotify, onSetAdm
   const [busy, setBusy] = useState(false);
   const selectedFile = files.find((file) => file.path === filePath);
   const symbols = selectedFile?.symbols || [];
+  const linked = React.useContext(EvidenceContext);
+  useEvidence([{filePath}, result]);
+  useEffect(() => {
+    if (linked?.focus && linked.focus !== filePath) {
+      setFilePath(linked.focus); setResult(null); setSymbolName('');
+    }
+  }, [linked?.focus]);
 
   useEffect(() => {
     if (!files.some((file) => file.path === filePath)) setFilePath(files[0]?.path || '');
@@ -1636,7 +1657,7 @@ function LiveChangeRow({ change }) {
     <div className="live-change-row-top"><span className={`live-change-risk ${change.severity || 'low'}`}>{({ critical: '紧急阻断', high: '高风险', medium: '需要核对', low: '低风险' })[change.severity] || '已捕获'}</span><span className="live-change-action">{change.action}</span><time>{timeAgo(change.observedAt)}</time><code>{change.taskId}</code></div>
     <div className="live-change-file"><FileCode2 size={14} />{change.filePath}</div>
     <div className="live-change-summary">{change.summary || '已捕获文件系统变化'}{change.lineDelta ? <span>行变化 +{change.lineDelta.added} / −{change.lineDelta.removed}</span> : <span>前序基线不可用，差异待补</span>}</div>
-    {(change.symbolChanges || []).length > 0 && <div className="live-change-symbols">{change.symbolChanges.slice(0, 5).map((symbol, symbolIndex) => <span key={`${symbol.key || symbol.name}:${symbolIndex}`} className={`symbol-change ${symbol.kind}`}><b>{({ added: '+', modified: '~', removed: '−' })[symbol.kind] || '·'}</b>{symbol.qualifiedName || symbol.name}<small>{symbol.blockPlanStatus === 'approved' ? '计划内' : symbol.blockPlanStatus === 'candidate-review' ? '候选待确认' : symbol.blockPlanStatus === 'operation-mismatch' ? '操作不匹配' : '计划外'}</small></span>)}</div>}
+    {(change.symbolChanges || []).length > 0 && <div className="live-change-symbols">{change.symbolChanges.slice(0, 5).map((symbol, symbolIndex) => <span key={`${symbol.key || symbol.name}:${symbolIndex}`} className={`symbol-change ${symbol.type || symbol.kind}`}><b>{({ added: '+', modified: '~', removed: '−' })[symbol.kind] || '·'}</b>{symbol.qualifiedName || symbol.name}<small>{symbol.blockPlanStatus === 'approved' ? '计划内' : symbol.blockPlanStatus === 'candidate-review' ? '候选待确认' : symbol.blockPlanStatus === 'operation-mismatch' ? '操作不匹配' : '计划外'}</small></span>)}</div>}
     {(change.reasons || []).slice(0, 2).map((reason, reasonIndex) => <div className="live-change-reason" key={reasonIndex}><AlertTriangle size={12} />{reason}</div>)}
     {hasDiff && <><button className="live-change-expand" onClick={() => setExpanded((value) => !value)}>{expanded ? '收起代码 Diff' : `查看代码 Diff（${change.diffPreview.length} 行）`}<ChevronDown size={12} className={expanded ? 'rotated' : ''} /></button>{expanded && <div className="live-change-diff">{change.diffPreview.map((line, lineIndex) => <div className={`diff-line ${line.kind}`} key={`${line.kind}:${line.oldLine || line.newLine}:${lineIndex}`}><span>{line.kind === 'added' ? '+' : '−'}</span><code>{line.kind === 'added' ? line.newLine : line.oldLine}</code><pre>{line.text}</pre></div>)}</div>}</>}
     {!hasDiff && change.fileStatus?.includes('baseline-unavailable') && <div className="live-change-reason"><AlertTriangle size={12} />该文件缺少变更前快照，因此没有伪造 Diff；本次变化已经记录，后续变化将继续跟踪。</div>}
@@ -1687,7 +1708,43 @@ function formatDuration(value) {
   return `${Math.floor(ms / 60_000)}m ${Math.round(ms % 60_000 / 1000)}s`;
 }
 
-function ProjectArchitectureGraph({ modules, edges, selectedModule, onSelect }) {
+function ProjectArchitectureGraph(props) {
+  const [engine, setEngine] = useState(null);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let disposed = false;
+    loadGraphEngine().then(module => {
+      if (!disposed) setEngine(module);
+    }).catch(() => { if (!disposed) setEngine(false); });
+    return () => { disposed = true; };
+  }, [retry]);
+  if (!engine) return <div className="architecture-no-modules" role="status">
+    {engine === false ? <button className="ghost-btn" onClick={() => { setEngine(null); setRetry(n => n + 1); }}>图谱引擎加载失败，点击重试</button> : '正在加载图谱引擎…'}
+  </div>;
+  return <GraphCanvas {...props} cytoscape={engine.default} />;
+}
+
+function readableView(cy) {
+  if (!cy.nodes().length) return;
+  cy.fit(undefined, 35);
+  const zoom = Math.max(.92, Math.min(1.22, cy.zoom()));
+  cy.zoom(zoom);
+  cy.center();
+  const box = cy.nodes().renderedBoundingBox();
+  cy.panBy({x: Math.max(0, 24 - box.x1), y: Math.max(0, 24 - box.y1)});
+}
+
+function graphLabel(node) {
+  const name = node.caption || node.title || node.name;
+  const chars = [...name];
+  const limit = /[^ -~]/.test(name) ? 9 : 15;
+  const title = chars.length > limit ? chars.slice(0,limit-5).join('') + '…' + chars.slice(-4).join('') : name;
+  return title + '\n' + (node.folder === false || node.title ? fmt(node.lines) + ' 行' : fmt(node.fileCount) + ' 个文件');
+}
+
+function GraphCanvas({ cytoscape, modules, edges, selectedModule, onSelect, fileMode = false }) {
+  const [hint, setHint] = useState('');
+  const [zoom, setZoom] = useState(100);
   const containerRef = useRef(null);
   const cyRef = useRef(null);
   const moduleMapRef = useRef(new Map());
@@ -1707,49 +1764,58 @@ function ProjectArchitectureGraph({ modules, edges, selectedModule, onSelect }) 
       selectionType: 'single',
       style: [
         { selector: 'node', style: {
-          'shape': 'round-rectangle', 'width': 164, 'height': 72,
+          'shape': 'round-rectangle', 'width': 198, 'height': 76,
           'background-color': '#123448', 'background-opacity': 0.98,
           'border-width': 1, 'border-color': '#2c6a80',
-          'label': 'data(label)', 'color': '#d6edf5', 'font-size': 10,
+          'label': 'data(label)', 'color': '#f4fbff', 'font-size': 18, 'line-height': 1.38,
           'font-family': 'Inter, sans-serif', 'font-weight': 600,
-          'text-wrap': 'wrap', 'text-max-width': 145, 'text-valign': 'center',
+          'text-wrap': 'wrap', 'text-max-width': 194, 'text-valign': 'center',
           'text-halign': 'center', 'text-outline-width': 0,
           'padding': 7, 'overlay-opacity': 0
         }},
+        { selector: 'node[hits > 0]', style: { 'border-width': 3, 'border-color':'#ffc267','background-color':'#49341e' } },
         { selector: 'node:selected', style: {
           'background-color': '#16485b', 'border-width': 2,
           'border-color': '#69d7d0', 'shadow-blur': 18,
           'shadow-color': '#2cb5b4', 'shadow-opacity': 0.28
         }},
+        { selector: 'node:selected[hits > 0]', style: {'border-color':'#ffbb58','border-width':4} },
         { selector: 'node:active', style: { 'overlay-color': '#5bc9d0', 'overlay-opacity': 0.08 } },
         { selector: 'edge', style: {
-          'width': 1.5, 'line-color': '#39899d', 'target-arrow-color': '#54bdc8',
+          'width': 2.2, 'line-color': '#39899d', 'target-arrow-color': '#54bdc8',
           'target-arrow-shape': 'triangle', 'arrow-scale': 0.8,
           'curve-style': 'bezier', 'opacity': 0.72,
           'line-cap': 'round', 'overlay-opacity': 0,
-          'label': 'data(label)', 'font-size': 7, 'color': '#85adba',
+          'label': 'data(label)', 'font-size': 14, 'color': '#bcfaff',
           'text-background-color': '#071722', 'text-background-opacity': 0.88,
           'text-background-padding': 2
         }},
         { selector: 'edge:selected', style: { 'width': 2.8, 'line-color': '#73d5d4', 'target-arrow-color': '#73d5d4', 'opacity': 1 } },
+        { selector: 'edge.inbound', style: { 'line-color': '#f5bf68','target-arrow-color': '#f5bf68', 'width': 3 } },
+        { selector: 'edge.outbound', style: { 'line-color': '#52e7df','target-arrow-color': '#52e7df', 'width': 3 } },
         { selector: '.faded', style: { 'opacity': 0.14 } },
         { selector: '.highlighted', style: { 'opacity': 1, 'z-index': 10 } }
       ],
       layout: { name: 'grid', animate: false, fit: true, padding: 32 }
     });
+    cy.on('zoom', () => setZoom(Math.round(cy.zoom()*100)));
     cy.on('tap', 'node', (event) => {
       const module = moduleMapRef.current.get(event.target.id());
       if (module) onSelectRef.current?.(module);
     });
     cy.on('mouseover', 'node', (event) => {
       const node = event.target;
+      const item = moduleMapRef.current.get(node.id());
+      setHint((item?.path ?? item?.caption ?? item?.name) + '  ·  青色出边 · 依赖 ' + node.outgoers('node').length + '  ·  金色入边 · 被依赖 ' + node.incomers('node').length);
       const neighborhood = node.closedNeighborhood();
       cy.elements().addClass('faded');
+      node.incomers('edge').addClass('inbound');
+      node.outgoers('edge').addClass('outbound');
       neighborhood.removeClass('faded').addClass('highlighted');
     });
-    cy.on('mouseout', 'node', () => cy.elements().removeClass('faded highlighted'));
+    cy.on('mouseout', 'node', () => {setHint(''); cy.elements().removeClass('faded highlighted inbound outbound');});
     cyRef.current = cy;
-    const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => cy.resize()) : null;
+    const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => { cy.resize(); readableView(cy); }) : null;
     resizeObserver?.observe(containerRef.current);
     return () => {
       resizeObserver?.disconnect();
@@ -1762,11 +1828,11 @@ function ProjectArchitectureGraph({ modules, edges, selectedModule, onSelect }) 
     const cy = cyRef.current;
     if (!cy) return;
     const safeModules = modules || [];
-    const moduleNames = new Set(safeModules.map((module) => module.name));
+    
     const nodeElements = safeModules.map((module) => ({
       data: {
         id: module.id,
-        label: `${module.name}\n${fmt(module.fileCount)} files · ${fmt(module.lines)} LOC · ${fmt(module.symbolCount)} symbols`,
+        label: graphLabel(module) + (module.hits ? ' · '+ module.hits +' 关联' : ''), hits:module.hits || 0,
         moduleName: module.name
       }
     }));
@@ -1786,21 +1852,14 @@ function ProjectArchitectureGraph({ modules, edges, selectedModule, onSelect }) 
     });
     if (!topologyChanged) return;
     if (safeModules.length) {
-      let layout;
-      if (edgeElements.length && safeModules.length <= 60) {
-        layout = {
-          name: 'cose', animate: false, fit: true, padding: 44,
-          nodeRepulsion: 9200, idealEdgeLength: 150, edgeElasticity: 90,
-          nestingFactor: 0.9, gravity: 0.22, numIter: 300,
-          maxSimulationTime: 700, initialTemp: 160, coolingFactor: 0.96, minTemp: 1.0
-        };
-      } else if (edgeElements.length) {
-        const roots = cy.nodes().filter((node) => node.incomers('edge').length === 0);
-        layout = { name: 'breadthfirst', directed: true, roots: roots.length ? roots : undefined, spacingFactor: 1.15, avoidOverlap: true, animate: false, fit: true, padding: 44 };
-      } else {
-        layout = { name: 'grid', animate: false, fit: true, padding: 44, condense: true, rows: Math.ceil(Math.sqrt(safeModules.length)) };
-      }
+      const n = safeModules.length;
+      const cols = Math.max(1, Math.min(n, Math.floor((cy.width()-40)/255)));
+      const layout = n >= 3 && n <= 6 && cy.width() > 800 && cy.height() > n * 85 + 65
+        ? {name:'circle', radius: Math.max(175, n*44), animate:false, fit:false, startAngle: Math.PI}
+        : {name:'grid', cols, fit:false, animate:false, avoidOverlap:true, avoidOverlapPadding:36,
+           boundingBox:{x1:0, y1:0, w:cols*264, h:Math.ceil(n/cols)*150}};
       cy.layout(layout).run();
+      readableView(cy);
       if (selectedModule) cy.getElementById(selectedModule).select();
     } else cy.fit();
   }, [modules, edges]);
@@ -1810,20 +1869,21 @@ function ProjectArchitectureGraph({ modules, edges, selectedModule, onSelect }) 
     if (!cy) return;
     cy.nodes().unselect();
     if (selectedModule) cy.getElementById(selectedModule).select();
-  }, [selectedModule]);
+  }, [selectedModule, modules]);
 
   const runViewAction = (action) => {
     const cy = cyRef.current;
     if (!cy) return;
     if (action === 'fit') cy.fit(undefined, 42);
+    if (action === 'read') readableView(cy);
     if (action === 'plus') cy.zoom({ level: Math.min(cy.maxZoom(), cy.zoom() * 1.2), renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } });
     if (action === 'minus') cy.zoom({ level: Math.max(cy.minZoom(), cy.zoom() / 1.2), renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } });
   };
 
   return <div className="project-graph-shell">
-    <div className="project-graph-controls"><span><i className="graph-key-node" />模块节点 <i className="graph-key-edge" />静态依赖边</span><div><button type="button" title="放大" onClick={() => runViewAction('plus')}>＋</button><button type="button" title="缩小" onClick={() => runViewAction('minus')}>−</button><button type="button" title="适配全图" onClick={() => runViewAction('fit')}>适配全图</button></div></div>
-    <div className="project-cytoscape-viewport" ref={containerRef} aria-label="代码模块拓扑图，可缩放与拖动" />
-    <div className="project-graph-tip">滚轮缩放 · 拖动画布平移 · 单击模块查看画像 · 鼠标悬停聚焦上下游依赖</div>
+    <div className="project-graph-controls"><span><i className="graph-key-node" />{fileMode ? "文件节点" : "模块节点"} <i className="graph-key-edge" />静态依赖边</span><div><button type="button" onClick={() => runViewAction('read')}>清晰视图 · {zoom}%</button><button type="button" title="放大"  onClick={() => runViewAction('plus')}>＋</button><button type="button" title="缩小" onClick={() => runViewAction('minus')}>−</button><button type="button" title="适配全图" onClick={() => runViewAction('fit')}>适配全图</button></div></div>
+    <div className="project-cytoscape-viewport" ref={containerRef} aria-label={fileMode ? "文件依赖图，可缩放与拖动" : "代码模块拓扑图，可缩放与拖动"} />
+    <div className="project-graph-tip"> {hint || '拖动平移 · 滚轮缩放 · 箭头指向依赖项 · 连线数字为关系条数'}</div>
   </div>;
 }
 
@@ -1838,7 +1898,7 @@ function CodeArchitectureLanding({ projects, selectedFolder, projectName, setPro
     <main className="architecture-landing-main">
       <div className="architecture-landing-intro">
         <div><div className="eyebrow"><span className="eyebrow-line" /> CODE STRUCTURE · SYSTEM MAP</div><h1>代码架构<span>可视化</span></h1><p>从文件组织到模块边界，从依赖关系到调用链路，构建可交互、可追踪、可持续更新的代码知识视图。</p></div>
-        <div className="architecture-landing-intro-meta"><span>01 / SOURCE</span><b>等待接入代码库</b><small>导入项目后自动解析并生成架构图谱</small></div>
+        <div className="architecture-landing-intro-meta"><span>01 / SOURCE</span><b>等待接入代码库</b><small>导入项目后自动重试上传图谱</small></div>
       </div>
       <div className="architecture-landing-layout">
         <section className="architecture-empty-canvas panel">
@@ -1852,20 +1912,20 @@ function CodeArchitectureLanding({ projects, selectedFolder, projectName, setPro
               <g fill="url(#empty-node)" stroke="#63d8de" strokeOpacity=".42"><circle cx="130" cy="145" r="8"/><circle cx="285" cy="105" r="6"/><circle cx="410" cy="185" r="12"/><circle cx="580" cy="110" r="7"/><circle cx="760" cy="175" r="9"/><circle cx="230" cy="300" r="7"/><circle cx="510" cy="345" r="8"/><circle cx="310" cy="410" r="5"/><circle cx="680" cy="390" r="6"/></g>
               <g fill="none" stroke="#49b9cf" strokeOpacity=".18"><circle cx="410" cy="185" r="40"/><circle cx="410" cy="185" r="66" strokeDasharray="3 8"/><circle cx="410" cy="185" r="100" strokeDasharray="2 9"/></g>
             </svg>
-            <div className="architecture-empty-prompt"><div className="empty-prompt-icon"><Layers3 size={25} /></div><span className="empty-prompt-overline">NO SOURCE CONNECTED</span><h3>让代码结构，清晰可见</h3><p>当前尚未接入代码库。选择一个本地项目，系统将自动扫描文件、识别模块、构建依赖图谱。</p><button className="primary-btn" onClick={onBrowse}><FolderGit2 size={16} /> 选择本地代码目录</button><small>支持多语言工程 · 自动排除依赖、构建产物与隐藏目录</small></div>
+            <div className="architecture-empty-prompt"><div className="empty-prompt-icon"><Layers3 size={25} /></div><span className="empty-prompt-overline">NO SOURCE CONNECTED</span><h3>{hasSelection ? selectedFolder.name : '上传代码，生成架构图'}</h3><p>{hasSelection ? '已筛选 ' + fmt(selectedFolder.files.length) + ' 个文件 · ' + formatBytes(selectedFolder.totalBytes) : '确认文件夹后自动上传并解析，请先移除密钥与敏感配置。'}</p><button className="primary-btn" onClick={hasSelection ? onRegister : onBrowse}><FolderGit2 size={16} /> {hasSelection ? "重试上传" : "选择文件夹并上传"}</button><small>支持多语言工程 · 自动排除依赖、构建产物与隐藏目录</small></div>
           </div>
           <div className="architecture-canvas-footer"><div><small>MODULES</small><b>—</b></div><div><small>DEPENDENCIES</small><b>—</b></div><div><small>SYMBOLS</small><b>—</b></div><div><small>CALL GRAPH</small><b>—</b></div><span>等待真实索引数据，不展示模拟节点</span></div>
         </section>
         <aside className="architecture-landing-aside">
           <form className="architecture-connect-card panel" onSubmit={onRegister}>
             <div className="connect-card-heading"><div className="connect-card-icon"><FolderGit2 size={18} /></div><div><span className="panel-kicker">CONNECT SOURCE</span><h2>接入代码库</h2></div></div>
-            <p>选择项目目录后，AgentSteward 将立即进入解析流程，架构图谱会在当前页面逐步生成。</p>
+            <p>确认文件夹后立即上传并解析。请先移除密钥与敏感配置。</p>
             <label className="architecture-project-name">项目名称<input value={projectName} onChange={(event) => setProjectName(event.target.value)} placeholder="例如：智能体研发平台" /></label>
             <input ref={folderInputRef} type="file" webkitdirectory="" directory="" multiple hidden onChange={onFolderChange} />
             <button type="button" className={`architecture-folder-picker ${hasSelection ? 'selected' : ''}`} onClick={onBrowse}><Folder size={16} /><span><b>{hasSelection ? selectedFolder.name : '浏览本地项目目录'}</b><small>{hasSelection ? `${fmt(selectedFolder.files.length)} 个文件 · ${formatBytes(selectedFolder.totalBytes)}` : '选择包含源码的文件夹'}</small></span><ChevronRight size={16} /></button>
             {hasSelection && <div className="architecture-selected-meta"><CheckCircle2 size={13} /><span>已识别 {fmt(selectedFolder.files.length)} 个可导入文件</span><small>{formatBytes(selectedFolder.totalBytes)}</small></div>}
             {(selectedFolder?.ignoredCount || selectedFolder?.oversizedCount) > 0 && <div className="architecture-filter-note">已排除 {fmt(selectedFolder.ignoredCount || 0)} 个忽略文件、{fmt(selectedFolder.oversizedCount || 0)} 个超大文件</div>}
-            <button className="primary-btn architecture-start-btn" disabled={busy || !hasSelection}>{busy ? <Loader2 size={15} className="spin" /> : <ScanSearch size={15} />}{busy ? '正在导入...' : '解析并生成架构'}</button>
+            {hasSelection && <button className="primary-btn architecture-start-btn" disabled={busy || !hasSelection}>{busy ? <Loader2 size={15} className="spin" /> : <ScanSearch size={15} />}{busy ? '正在导入...' : '重试上传'}</button>}
             {errorMessage && <div className="architecture-connect-error"><AlertTriangle size={14} />{errorMessage}</div>}
             <div className="architecture-source-note"><ShieldCheck size={14} /> 原始代码只读分析 · 不执行项目代码</div>
           </form>
@@ -1878,28 +1938,216 @@ function CodeArchitectureLanding({ projects, selectedFolder, projectName, setPro
   </div>;
 }
 
-function CodeArchitecturePage({ project, architecture, summary, indexStatus, selectedModule, onSelectModule, onOpenFile, selectedFile, fileContent, fileLoading, onCloseFile, onRescan, onAddProject }) {
+function CodeArchitecturePage({ view, onView, children, event, project, architecture, summary, indexStatus, selectedModule, onSelectModule, onOpenFile, selectedFile, fileContent, fileLoading, onCloseFile, onRescan, onAddProject }) {
   const modules = architecture?.modules || [];
   const edges = architecture?.edges || [];
-  const currentModule = modules.find((module) => module.id === selectedModule) || modules[0];
-  const files = currentModule?.files || [];
   const [filter, setFilter] = useState('');
   const filteredModules = useMemo(() => modules.filter((module) => `${module.name} ${module.path || ''}`.toLowerCase().includes(filter.toLowerCase())), [modules, filter]);
-  const visibleEdges = useMemo(() => { const names = new Set(filteredModules.map(module => module.name)); return edges.filter(edge => names.has(edge.source) && names.has(edge.target)); }, [edges, filteredModules]);
+  const currentModule = filteredModules.find(module => module.id === selectedModule) || filteredModules[0];
+  const selectModule = module => {
+    setFocus('');
+    setFileFilter('');
+    setFileLimit(50);
+    onSelectModule(module);
+  };
+  const root = useMemo(() => {
+    const top = new Set((architecture.files || []).map(f => f.path.includes('/') ? f.path.split('/')[0] + '/' : null));
+    return top.size === 1 ? [...top][0] : '';
+  }, [architecture.files]);
+  const [scope, setScope] = useState(root);
+  useEffect(() => {
+    if (scope === root) return;
+    if (!architecture.files.some(f => scope === null ? !f.path.includes('/') : f.path.startsWith(scope))) setScope(root);
+  }, [scope,root,architecture.files]);
+  const [tab, setTab] = useState('tree');
+  const [wide, setWide] = useState(false);
+  const [lineMark, setLineMark] = useState(null);
+  const [limitToScope, setLimitToScope] = useState(false);
+  const [linkFilter, setLinkFilter] = useState('');
+  const [overlay, setOverlay] = useState({view:'',paths:[]});
+  const [find, setFind] = useState('');
+  const [pin, setPin] = useState('');
+  const index = useMemo(() => new Map(architecture.files.map(f=>[f.path,f])), [architecture.files]);
+  const globalGraph = useMemo(() => folderGraph(architecture,root),[architecture,root]);
+  const dock = useRef(null);
+  useEffect(() => {
+    setTab(view === 'architecture' ? 'tree' : 'tool');
+    setWide(false);
+    setFind('');
+    setLinkFilter('');
+    setLimitToScope(false);
+    setPin('');
+  }, [view]);
+  useEffect(() => { if (dock.current) dock.current.scrollTop=0; }, [tab,view,scope]);
+  const [expanded, setExpanded] = useState(false);
+  const [query, setQuery] = useState('');
+  useEffect(() => {
+    if (tab==='links' && view==='architecture' && !selectedFile) setTab('tree');
+  }, [tab, view, selectedFile]);
+  useEffect(() => {
+    if (!expanded) return;
+    const close = event => { if (event.key === 'Escape') setExpanded(false); };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [expanded]);
+  const graph = useMemo(() => folderGraph(architecture, scope), [architecture, scope]);
+  const matches = graph.nodes.filter(n => n.caption.toLowerCase().includes(query.toLowerCase()));
+  const crumbs = scope === null ? ['根目录文件'] : scope.split('/').filter(Boolean);
+  const enter = path => {
+    setFocus(''); setScope(path); setQuery(''); setTab('tree'); setWide(false);
+    setPin(globalGraph.nodes.find(n => n.folder && (n.path === null ? path === null : path?.startsWith(n.path)))?.id || '');
+  };
+  const drill = node => {
+    if (!node.folder) {
+      return inspectFile(node.path);
+    }
+    enter(node.path);
+    const child = modules.find(m => node.path === null ? m.name === '根目录' : (m.name + '/').startsWith(node.path));
+    if (child) selectModule(child);
+  };
   const [fileFilter, setFileFilter] = useState('');
   const [fileLimit, setFileLimit] = useState(50);
   const neighborhood = useMemo(() => fileNeighborhood(architecture || {}, currentModule?.name, fileFilter), [architecture, currentModule?.name, fileFilter]);
+  const [focus, setFocus] = useState('');
+  useEffect(() => {
+    if (focus && !index.has(focus)) { setFocus(''); setTab('tree'); onCloseFile(); }
+  }, [focus,index]);
+  useEffect(() => {
+    if (view === 'dashboard' && event?.filePath && index.has(event.filePath)) {
+      setFocus(event.filePath);
+      setPage(0);
+      setScope(event.filePath.includes('/') ? event.filePath.slice(0,event.filePath.lastIndexOf('/')+1) : null);
+    }
+  }, [event?.id,view]);
+  const [page, setPage] = useState(0);
+  const inspectFile = (path, line) => {
+    setLineMark(line ? {path, line} : null);
+    setPage(0);
+    setFocus(path);
+    setWide(false);
+    setTab('tree');
+    setPin('');
+    setScope(path.includes('/') ? path.slice(0,path.lastIndexOf('/')+1) : null);
+    const owner = modules.find(m=>m.name===index.get(path)?.module);
+    if (owner) onSelectModule(owner);
+    onOpenFile(path);
+  };
+  const detail = useMemo(() => focus && architecture.files?.some(f => f.path === focus)
+    ? fileFocus(architecture, focus, page) : null, [architecture, focus, page]);
   const inspected = architecture?.files?.find(file => file.path === selectedFile);
-  return <div className="code-architecture-page">
+  const context = useMemo(() => ({view,index,send:setOverlay,focus,
+    locate(path, line) {
+      if (!index.has(path)) return;
+      inspectFile(path,line);
+      setTab('source');
+    }
+  }),[view,index,focus,onOpenFile]);
+  useEffect(() => {
+    if (tab==='source' && lineMark && !fileLoading && lineMark.path===selectedFile) {
+      const pre = dock.current?.querySelector('pre');
+      const mark = pre?.querySelector('mark');
+      if (mark) pre.scrollTop = Math.max(0, mark.offsetTop - 90);
+    }
+  }, [tab, lineMark, fileLoading, selectedFile]);
+  const paths = useMemo(() => {
+    if (view==='dashboard') return evidencePaths([event,{activeFiles:architecture.activeFiles}],index);
+    if (view==='architecture') return focus ? evidencePaths({path:focus},index) : [];
+    return overlay.view===view ? overlay.paths.filter(p=>index.has(p)) : [];
+  }, [event,view,overlay,index,focus,architecture.activeFiles]);
+  const linked = useMemo(() => linkGroups(globalGraph,paths,root),[globalGraph,paths,root]);
+  const target = tab==='tool' ? (view==='dashboard' ? event?.filePath : paths[0]) : (focus || paths[0]);
+  const localPaths = paths.filter(p=>scope===null?!p.includes('/'):p.startsWith(scope));
+  const listed = (limitToScope?localPaths:paths).filter(p=>p.toLowerCase().includes(linkFilter.toLowerCase()));
+  const selected = (tab==='tree' && pin) || (target && index.has(target) ? linked.selected(target) : '');
+  const selectedGroup = linked.nodes.find(n=>n.id===selected);
+  const lookup = globalGraph.nodes.filter(n => n.caption.toLowerCase().includes(find.toLowerCase()));
+  const choose = node => { setFind(''); drill(node); };
+  const source = () => {
+    if (selectedFile) {
+      if (focus!==selectedFile) setFocus(selectedFile);
+      setPin(''); setTab('source'); setWide(false);
+    }
+  };
+  return <div className={'code-architecture-page' + (expanded ? ' map-expanded' : '')}>
     <div className="code-architecture-heading"><div><div className="eyebrow"><span className="eyebrow-line" /> CODEBASE INTELLIGENCE · SYSTEM MAP</div><h1>代码架构<span>可视化</span></h1><p>以真实源码为基础，持续构建模块边界、文件依赖与符号关系的全景视图。</p></div><div className="code-architecture-actions"><span className="architecture-project-chip"><FolderGit2 size={14} /> {project?.name || '当前代码库'}</span><button className="ghost-btn" onClick={onRescan}><RefreshCw size={14} /> 重新解析</button><button className="primary-btn small" onClick={onAddProject}><Plus size={14} /> 接入代码库</button></div></div>
+    <div className={'code-architecture-layout studio' + (wide?' single':'')}>
+      <section className="code-architecture-graph panel master">
+        <div className="map-trail">
+          <Network size={19} aria-label="INTERACTIVE TOPOLOGY" />
+          <button onClick={() => enter(root)}>全局模块图谱</button>
+          <span>{globalGraph.nodes.length} 节点 · {globalGraph.edges.length} 条依赖</span>
+          <button className="map-expand" onClick={() => setWide(!wide)}>{wide?'展开详情':'收起详情'}</button>
+          <button className="map-expand" onClick={() => setExpanded(!expanded)}>{expanded?'退出全屏 · Esc':'全屏查看'}</button>
+        </div>
+        <div className="map-filter">
+          <select className="view-picker" aria-label="架构关联视图" value={view} onChange={e=>onView(e.target.value)}>
+            {Object.entries(views).map(([id,label])=><option key={id} value={id}>{label}</option>)}
+          </select>
+          <span>{paths.length ? '橙色标注 · '+paths.length+' 个关联文件' : view==='architecture'?'点击模块展开详情':'当前记录暂无可定位文件'}</span>
+          <input placeholder="定位全局节点" value={find} onChange={e=>setFind(e.target.value)} />
+        </div>
+        {find && <div className="focus-nav map-results">{lookup.length ? lookup.map(n=><button key={n.id} onClick={()=>choose(n)}>{n.caption}</button>):'没有匹配节点'}</div>}
+        {selectedGroup ? <div className="map-selection"><span>当前模块</span><strong>{selectedGroup.caption}</strong>
+          <button onClick={()=>choose(selectedGroup)}>展开结构 ↗</button>
+          {selectedGroup.hits>0 && <button onClick={()=>{choose(selectedGroup);setLinkFilter('');setLimitToScope(true);setTab('links')}}>关联 {selectedGroup.hits} 个文件</button>}
+        </div> : <div className="map-selection">点选节点查看结构与关联文件</div>}
+        <ProjectArchitectureGraph modules={linked.nodes} edges={globalGraph.edges} selectedModule={selected} onSelect={choose}/>
+      </section>
+      <aside className="studio-dock panel" hidden={wide}>
+        <nav className="dock-nav">
+          {view!=='architecture' && <button aria-pressed={tab==='tool'} onClick={()=>setTab('tool')}>{views[view]}</button>}
+          <button aria-pressed={tab==='tree'} onClick={()=>setTab('tree')}>结构详情</button>
+          {paths.length>0 && <button aria-pressed={tab==='links'} onClick={()=>{setLimitToScope(false);setTab('links')}}>关联文件 {paths.length}</button>}
+          {selectedFile && <button aria-pressed={tab==='source'} onClick={source}>源码</button>}
+        </nav>
+        <div className="dock-scroll" ref={dock}>
+          <div hidden={tab!=='tool'} className="linked-tool">
+            <EvidenceContext.Provider value={context}>{children}</EvidenceContext.Provider>
+          </div>
+          {tab==='links' && <div className="path-list"><input className="architecture-file-search" placeholder="检索关联文件" value={linkFilter} onChange={e=>setLinkFilter(e.target.value)}/>
+            <label><input type="checkbox" checked={limitToScope} onChange={e=>setLimitToScope(e.target.checked)}/> 仅当前目录 · {scope ?? '根目录文件'} ({localPaths.length})</label>
+            {listed.length ? listed.map(path=><button key={path} onClick={()=>inspectFile(path)}>{path}</button>):'当前范围没有匹配文件'}</div>}
+          {tab==='tree' && <>
+            {view!=='architecture' && localPaths.length>0 && <button className="scope-links" onClick={()=>{setLinkFilter('');setLimitToScope(true);setTab('links')}}>{views[view]} · 此目录有 {localPaths.length} 个关联文件 →</button>}
+            <div className="map-trail"><button onClick={()=>enter('')}>项目</button>
+              {crumbs.map((part,i)=><button key={i} onClick={()=>enter(scope===null?null:crumbs.slice(0,i+1).join('/')+'/')}> / {part}</button>)}
+            </div>
+ {detail ? <>
+        <div className="focus-nav">
+          <button onClick={() => setFocus('')}>← 返回上层</button><strong>{focus}</strong>
+          <span>{detail.total ? detail.total + ' 个关联文件' : '未识别到项目内依赖'}</span>
+          {detail.pages > 1 && <><button disabled={!detail.index} onClick={() => setPage(detail.index - 1)}>上一页</button>
+          {detail.index + 1}/{detail.pages}<button disabled={detail.index + 1 === detail.pages} onClick={() => setPage(detail.index + 1)}>下一页</button></>}
+          <button onClick={source}>查看源码</button>
+        </div>
+        <ProjectArchitectureGraph key="files" fileMode modules={detail.nodes} edges={detail.edges} selectedModule={'file:' + focus} onSelect={node => inspectFile(node.name)} />
+      </> : <>
+        <div className="map-filter">
+          <b>{graph.nodes.length} 个节点 · {graph.edges.length} 条依赖</b>
+          <span>点击目录下钻，点击文件追踪依赖</span>
+          <input placeholder="搜索本层节点" value={query} onChange={e => setQuery(e.target.value)} />
+        </div>
+        {<div className="focus-nav map-results">{matches.length ? matches.map(n => <button key={n.id} onClick={() => drill(n)}>{n.folder?'▸ ':''}{n.caption}</button>) : '没有匹配的节点'}</div>}
+        {scope===root ? null : graph.nodes.length ? <ProjectArchitectureGraph key={'tree:' + scope} modules={graph.nodes} edges={graph.edges} onSelect={drill} /> : <div className="architecture-no-modules">当前目录没有索引文件，请返回上层。</div>}
+      </>}
+            {focus && <button className="ghost-btn" onClick={()=>onView('impact')}>分析此文件的变更影响</button>}
+      <aside className="code-architecture-inspector panel"><div className="code-architecture-panel-head inspector-head"><div><span className="panel-kicker">MODULE INSPECTOR</span><h2><Boxes size={17} /> 模块画像</h2></div><span className="inspector-count">{fmt(modules.length)} MODULES</span></div><div className="architecture-module-search"><Search size={14} /><input value={filter} onChange={event => { setFilter(event.target.value); setFocus(''); setFileFilter(''); }} placeholder="搜索模块名称或路径"  /></div><div className="architecture-module-list">{filteredModules.slice(0, 80).map((module) => <button key={module.id} className={module.id === currentModule?.id ? 'active' : ''} onClick={() => selectModule(module)}><span className="module-list-icon"><Layers3 size={14} /></span><span><b>{module.name}</b><small>{module.path || '/'}</small></span><em>{fmt(module.fileCount)} files</em></button>)}{!filteredModules.length && <div className="architecture-list-empty">没有匹配的模块</div>}</div>{currentModule ? <div className="architecture-module-detail"><div className="module-detail-title"><b>{currentModule.name}</b><small>{currentModule.path || '/'}</small></div><div className="module-detail-kpis"><span><b>{fmt(currentModule.fileCount)}</b>文件</span><span><b>{fmt(currentModule.lines)}</b>LOC</span><span><b>{fmt(currentModule.symbolCount)}</b>符号</span></div><div className="module-detail-subtitle">文件清单 · {neighborhood.files.length}</div><input className="architecture-file-search" aria-label="搜索模块文件" placeholder="搜索文件路径" value={fileFilter} onChange={event => { setFileFilter(event.target.value); setFileLimit(50); }} /><div className="architecture-file-list">{neighborhood.files.slice(0, fileLimit).map((file) => <button key={file.path} onClick={() => inspectFile(file.path)}><FileCode2 size={13} /><span>{file.path}</span><small>{fmt(file.lines)}L</small></button>)}{!neighborhood.files.length && <span>暂无匹配文件</span>}{neighborhood.files.length > fileLimit && <button onClick={() => setFileLimit(limit => limit + 50)}>加载更多文件</button>}</div>{currentModule.dependencies?.length > 0 && <><div className="module-detail-subtitle">依赖模块</div><div className="architecture-dependency-tags">{currentModule.dependencies.slice(0, 10).map((name) => <span key={name}>{name}</span>)}</div></>}</div> : <div className="architecture-list-empty">等待模块索引结果</div>}</aside>
     <div className="code-architecture-metrics"><div><small>逻辑模块</small><b>{fmt(summary?.modules ?? modules.length)}</b><span>按真实目录结构聚合</span></div><div><small>代码文件</small><b>{fmt(summary?.files ?? architecture?.files?.length ?? 0)}</b><span>已纳入索引的源文件</span></div><div><small>代码规模</small><b>{fmt(summary?.lines || 0)}</b><span>有效代码行数</span></div><div><small>模块依赖</small><b>{fmt(edges.length)}</b><span>项目内可解析依赖</span></div><div><small>语义符号</small><b>{fmt(architecture?.symbols || 0)}</b><span>函数、类、接口与类型</span></div></div>
-    <div className="code-architecture-layout">
-      <section className="code-architecture-graph panel"><div className="code-architecture-panel-head"><div><span className="panel-kicker">INTERACTIVE TOPOLOGY</span><h2><Network size={18} /> 全局模块依赖图谱</h2><p>选择节点查看模块画像；悬停聚焦上下游依赖，可拖动、缩放和适配全图。</p></div><div className="code-architecture-graph-status"><i /> {indexStatus?.status === 'ready' ? 'INDEX READY' : 'INDEX REFRESHING'}</div></div><div className="code-architecture-legend"><span><i className="graph-key-node" /> 模块节点</span><span><i className="graph-key-edge" /> 真实依赖关系</span><span className="code-architecture-graph-count">{fmt(filteredModules.length)} MODULES · {fmt(visibleEdges.length)} EDGES</span></div>{filteredModules.length ? <ProjectArchitectureGraph modules={filteredModules} edges={visibleEdges} selectedModule={currentModule?.id} onSelect={onSelectModule} /> : <div className="architecture-no-modules"><Network size={28} /><b>当前索引尚未识别出可展示模块</b><span>请检查项目文件范围，或重新执行解析。</span></div>}</section>
-      <aside className="code-architecture-inspector panel"><div className="code-architecture-panel-head inspector-head"><div><span className="panel-kicker">MODULE INSPECTOR</span><h2><Boxes size={17} /> 模块画像</h2></div><span className="inspector-count">{fmt(modules.length)} MODULES</span></div><div className="architecture-module-search"><Search size={14} /><input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="搜索模块名称或路径" /></div><div className="architecture-module-list">{filteredModules.slice(0, 80).map((module) => <button key={module.id} className={module.id === currentModule?.id ? 'active' : ''} onClick={() => onSelectModule(module)}><span className="module-list-icon"><Layers3 size={14} /></span><span><b>{module.name}</b><small>{module.path || '/'}</small></span><em>{fmt(module.fileCount)} files</em></button>)}{!filteredModules.length && <div className="architecture-list-empty">没有匹配的模块</div>}</div>{currentModule ? <div className="architecture-module-detail"><div className="module-detail-title"><b>{currentModule.name}</b><small>{currentModule.path || '/'}</small></div><div className="module-detail-kpis"><span><b>{fmt(currentModule.fileCount)}</b>文件</span><span><b>{fmt(currentModule.lines)}</b>LOC</span><span><b>{fmt(currentModule.symbolCount)}</b>符号</span></div><div className="module-detail-subtitle">文件清单 · {neighborhood.files.length}</div><input className="architecture-file-search" aria-label="搜索模块文件" placeholder="搜索文件路径" value={fileFilter} onChange={event => { setFileFilter(event.target.value); setFileLimit(50); }} /><div className="architecture-file-list">{neighborhood.files.slice(0, fileLimit).map((file) => <button key={file.path} onClick={() => onOpenFile(file.path)}><FileCode2 size={13} /><span>{file.path}</span><small>{fmt(file.lines)}L</small></button>)}{!neighborhood.files.length && <span>暂无匹配文件</span>}{neighborhood.files.length > fileLimit && <button onClick={() => setFileLimit(limit => limit + 50)}>加载更多文件</button>}</div>{currentModule.dependencies?.length > 0 && <><div className="module-detail-subtitle">依赖模块</div><div className="architecture-dependency-tags">{currentModule.dependencies.slice(0, 10).map((name) => <span key={name}>{name}</span>)}</div></>}</div> : <div className="architecture-list-empty">等待模块索引结果</div>}</aside>
+          </>}
+          {tab==='source' && <>
+    {selectedFile && <section className="architecture-source-preview panel"><div className="source-preview-heading"><div><span className="panel-kicker">SOURCE INSPECTOR</span><b><FileCode2 size={14} /> {selectedFile}</b></div><button className="icon-button" onClick={() => { setFocus(''); setTab('tree'); setLineMark(null); onCloseFile(); }} title="关闭源码预览" ><X size={15} /></button></div>{inspected && <div className="architecture-evidence"><b>解析证据 · {inspected.parser} · {inspected.parserConfidence}</b><details><summary>符号定义（{inspected.symbols?.length || 0}）</summary>{(inspected.symbols || []).map((symbol, i) => <div key={i}>{symbol.type || symbol.kind} · {symbol.name} · L{symbol.line || symbol.startLine || '—'}</div>)}</details><details><summary>文件依赖关系</summary>{(architecture.fileEdges || []).filter(edge => edge.source === selectedFile || edge.target === selectedFile).map((edge, i) => <div key={i}>{edge.source} → {edge.target} · {edge.confidence}</div>)}</details></div>}<SourceText content={fileContent} loading={fileLoading} line={lineMark?.path===selectedFile ? lineMark.line : event?.filePath===selectedFile ? event.lineStart : 0}/></section>}
+          </>}
+        </div>
+      </aside>
     </div>
-    {selectedFile && <section className="architecture-source-preview panel"><div className="source-preview-heading"><div><span className="panel-kicker">SOURCE INSPECTOR</span><b><FileCode2 size={14} /> {selectedFile}</b></div><button className="icon-button" onClick={onCloseFile} title="关闭源码预览"><X size={15} /></button></div>{inspected && <div className="architecture-evidence"><b>解析证据 · {inspected.parser} · {inspected.parserConfidence}</b><details><summary>符号定义（{inspected.symbols?.length || 0}）</summary>{(inspected.symbols || []).map((symbol, i) => <div key={i}>{symbol.kind} · {symbol.name} · L{symbol.line || symbol.startLine || '—'}</div>)}</details><details><summary>文件依赖关系</summary>{(architecture.fileEdges || []).filter(edge => edge.source === selectedFile || edge.target === selectedFile).map((edge, i) => <div key={i}>{edge.source} → {edge.target} · {edge.confidence}</div>)}</details></div>}<pre>{fileLoading ? '正在读取源码…' : fileContent || '当前文件没有可展示的文本内容。'}</pre></section>}
-    <div className="code-architecture-foot"><span><i /> 数据来自当前代码库的真实静态索引</span><span>文件依赖基于可解析的项目内导入关系；未识别关系不会虚构显示</span></div>
   </div>;
+}
+
+function SourceText({content,loading,line}) {
+  if (loading || !content) return <pre>{loading?'正在读取源码…':'当前文件没有可展示的文本内容。'}</pre>;
+  const rows = line ? content.split('\n') : [];
+  if (!line || line<1 || line>rows.length) return <pre>{content}</pre>;
+  return <pre className="source-lines">{rows.slice(0,line-1).join('\n')}<mark data-line={line}>L{line}  {rows[line-1]}</mark>{rows.slice(line).join('\n')}</pre>;
 }
 
 function ArchitectureIndexWorkspace({ projectName, status, preview, errorMessage, onRetry, onBack }) {
@@ -1909,14 +2157,13 @@ function ArchitectureIndexWorkspace({ projectName, status, preview, errorMessage
   const currentModule = modules.find((module) => module.id === selectedModule) || modules[0];
   const summary = preview?.summary || {};
   const progress = Math.max(0, Math.min(99, Number(status?.progress ?? 0)));
-  const isFailed = status?.status === 'failed';
-  const phases = [
-    { label: '文件清单与目录识别', done: Boolean(preview), active: !preview },
-    { label: '并行解析源码与符号', done: progress >= 78, active: progress >= 8 && progress < 78 },
-    { label: '模块与文件依赖图', done: ['module-dependencies', 'symbol-call-graph'].includes(preview?.level), active: progress >= 78 && progress < 88 },
-    { label: '函数调用与引用图', done: preview?.level === 'symbol-call-graph', active: progress >= 88 && progress < 94 },
-    { label: '质量基线与工程画像', done: status?.status === 'ready', active: progress >= 94 && status?.status !== 'ready' }
-  ];
+  const isFailed = status?.status === 'failed' || Boolean(errorMessage);
+  const ready = status?.status === 'ready';
+  const stage = isFailed ? '解析中断' : ready ? '解析完成，正在加载架构图' : status?.stage || '等待解析';
+  const phases = ['目录扫描','源码与符号','模块依赖','函数调用','质量检查'].map((label,i) => ({
+    label, done: ready || progress >= [8,80,88,94,100][i],
+    active: !isFailed && !ready && progress >= [0,8,80,88,94][i] && progress < [8,80,88,94,100][i]
+  }));
   return <div className="index-workspace">
     <header className="index-workspace-header">
       <div className="brand-block"><div className="brand-icon"><Braces size={22} /></div><div><div className="brand-name">Agent<span>Steward</span></div><div className="brand-caption">CODEBASE INTELLIGENCE WORKSPACE</div></div></div>
@@ -1928,8 +2175,8 @@ function ArchitectureIndexWorkspace({ projectName, status, preview, errorMessage
         <div className={`index-state-card ${isFailed ? 'failed' : status?.status === 'ready' ? 'ready' : ''}`}><span className="state-orbit"><i /></span><div><b>{isFailed ? '解析异常' : status?.status === 'ready' ? '解析完成' : '正在解析'}</b><small>{preview?.stage || status?.stage || '准备扫描项目文件'}</small></div></div>
       </div>
       <section className="index-progress-panel">
-        <div className="index-progress-top"><div><span>INDEXING PIPELINE</span><b>{isFailed ? '任务中断' : status?.status === 'ready' ? '100%' : `${progress}%`}</b></div><small>{fmt(status?.filesIndexed || 0)} / {fmt(status?.totalFiles || summary.files || 0)} 个文件已处理</small></div>
-        <div className="index-progress-track"><i style={{ width: `${status?.status === 'ready' ? 100 : progress}%` }} /></div>
+        <div className="index-progress-top"><div><span aria-live="polite">解析进度 · {stage}</span><b>{isFailed ? '任务中断' : status?.status === 'ready' ? '100%' : `${progress}%`}</b></div><small>{fmt(status?.filesIndexed || 0)} / {fmt(status?.totalFiles || summary.files || 0)} 个文件已索引</small></div>
+        <div className="index-progress-track" role="progressbar" aria-label={stage} aria-valuenow={ready ? 100 : progress}><i style={{ width: `${status?.status === 'ready' ? 100 : progress}%` }} /></div>
         <div className="index-phase-row">{phases.map((phase) => <div className={`index-phase ${phase.done ? 'done' : phase.active ? 'active' : ''}`} key={phase.label}><i>{phase.done ? '✓' : ''}</i><span>{phase.label}</span></div>)}</div>
       </section>
       <section className="index-metrics-grid">
@@ -1954,107 +2201,6 @@ function ArchitectureIndexWorkspace({ projectName, status, preview, errorMessage
 
 function MetricCard({ label, value, unit, detail, icon, trend, tone }) {
   return <div className={`metric-card metric-${tone}`}><div className="metric-top"><span>{label}</span><span className="metric-icon">{icon}</span></div><div className="metric-value">{value}<small>{unit}</small></div><div className="metric-bottom"><span>{detail}</span><span className="metric-trend">{trend}</span></div><div className="metric-glow" /></div>;
-}
-
-function ArchitectureMap({ modules, edges = [], activeFiles, selectedModule, onSelect }) {
-  const graphRef = useRef(null);
-  const nodeRefs = useRef(new Map());
-  const [geometry, setGeometry] = useState({ width: 0, height: 0, paths: [] });
-
-  useEffect(() => {
-    const container = graphRef.current;
-    if (!container) return undefined;
-    const measure = () => {
-      const bounds = container.getBoundingClientRect();
-      if (!bounds.width || !bounds.height) return;
-      const names = new Set(modules.map((module) => module.name));
-      const paths = [];
-      const seen = new Set();
-      for (const edge of edges) {
-        if (!names.has(edge.source) || !names.has(edge.target) || edge.source === edge.target) continue;
-        const key = `${edge.source}->${edge.target}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const source = modules.find((module) => module.name === edge.source);
-        const target = modules.find((module) => module.name === edge.target);
-        const sourceEl = source && nodeRefs.current.get(source.id);
-        const targetEl = target && nodeRefs.current.get(target.id);
-        if (!sourceEl || !targetEl) continue;
-        const a = sourceEl.getBoundingClientRect();
-        const b = targetEl.getBoundingClientRect();
-        const ax = a.left - bounds.left + a.width / 2;
-        const ay = a.top - bounds.top + a.height / 2;
-        const bx = b.left - bounds.left + b.width / 2;
-        const by = b.top - bounds.top + b.height / 2;
-        const dx = bx - ax;
-        const dy = by - ay;
-        const distance = Math.max(1, Math.hypot(dx, dy));
-        const ux = dx / distance;
-        const uy = dy / distance;
-        const ray = (halfWidth, halfHeight) => Math.min(
-          Math.abs(ux) > 0.001 ? halfWidth / Math.abs(ux) : Infinity,
-          Math.abs(uy) > 0.001 ? halfHeight / Math.abs(uy) : Infinity
-        );
-        const startInset = ray(a.width / 2 - 3, a.height / 2 - 3);
-        const endInset = ray(b.width / 2 + 2, b.height / 2 + 2);
-        const sx = ax + ux * startInset;
-        const sy = ay + uy * startInset;
-        const tx = bx - ux * endInset;
-        const ty = by - uy * endInset;
-        const bend = Math.max(26, Math.min(100, Math.abs(ty - sy) * 0.42));
-        const direction = ty >= sy ? 1 : -1;
-        const d = `M ${sx} ${sy} C ${sx} ${sy + direction * bend}, ${tx} ${ty - direction * bend}, ${tx} ${ty}`;
-        paths.push({ id: key, d, confidence: edge.confidence || 'medium', kind: edge.kind || 'import' });
-      }
-      setGeometry((current) => {
-        const signature = `${Math.round(bounds.width)}:${Math.round(bounds.height)}:${paths.map((item) => item.d).join('|')}`;
-        if (current.signature === signature) return current;
-        return { width: bounds.width, height: bounds.height, paths, signature };
-      });
-    };
-    measure();
-    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
-    observer?.observe(container);
-    for (const element of nodeRefs.current.values()) observer?.observe(element);
-    window.addEventListener('resize', measure);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener('resize', measure);
-    };
-  }, [modules, edges]);
-
-  const dependencyCount = new Set(edges.filter((edge) => modules.some((module) => module.name === edge.source) && modules.some((module) => module.name === edge.target)).map((edge) => `${edge.source}->${edge.target}`)).size;
-  return <div className="architecture-map">
-    <div className="map-root"><div className="root-glyph"><Cpu size={17} /></div><div><b>APPLICATION CORE</b><small>当前代码工作区 · {modules.length} 个逻辑模块</small></div><span className="root-live"><i /> REAL REPOSITORY</span></div>
-    <div className="architecture-graph-caption"><span><i className="graph-line-key" /> 模块依赖方向</span><b>{fmt(dependencyCount)} 条真实依赖关系</b></div>
-    <div className="architecture-graph-wrap" ref={graphRef}>
-      <svg className="architecture-graph-links" width="100%" height="100%" viewBox={`0 0 ${Math.max(1, geometry.width)} ${Math.max(1, geometry.height)}`} preserveAspectRatio="none" aria-hidden="true">
-        <defs><marker id="architecture-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L7,3.5 L0,7 z" fill="#42b9cd" /></marker></defs>
-        {geometry.paths.map((item) => <path key={item.id} d={item.d} className={`architecture-edge ${item.confidence}`} markerEnd="url(#architecture-arrow)"><title>{item.id} · {item.kind}</title></path>)}
-      </svg>
-      <div className="module-grid">
-        {modules.map((module) => {
-          const activeCount = module.files.filter((file) => activeFiles.includes(file.path)).length;
-          const isSelected = module.id === selectedModule;
-          return <button
-            key={module.id}
-            ref={(element) => { if (element) nodeRefs.current.set(module.id, element); else nodeRefs.current.delete(module.id); }}
-            className={`module-node ${isSelected ? 'selected' : ''} ${activeCount ? 'is-active' : ''}`}
-            onClick={() => onSelect(module)}
-          >
-            <div className="node-top"><span className="node-folder"><Folder size={15} /></span><span className={`node-status ${activeCount ? 'busy' : ''}`}>{activeCount ? '修改中' : '稳定'}</span></div>
-            <b>{module.name}</b><small>{module.path === '/' ? '根目录文件' : `/${module.path}`}</small>
-            <div className="node-stats"><span><FileCode2 size={11} />{module.fileCount} 文件</span><span><Braces size={11} />{module.symbolCount} 符号</span></div>
-            <div className="node-bottom"><span className="node-loc">{fmt(module.lines)} LOC</span><span className="node-progress"><i style={{ width: `${Math.min(100, module.fileCount * 10 + 12)}%` }} /></span></div>
-            {activeCount > 0 && <div className="node-active-line">{activeCount} 个文件正在变化</div>}
-            {module.dependencies?.length > 0 && <div className="node-dependencies">依赖 {module.dependencies.slice(0, 3).join(' · ')}{module.dependencies.length > 3 ? ` +${module.dependencies.length - 3}` : ''}</div>}
-          </button>;
-        })}
-        {!modules.length && <div className="no-modules"><Folder size={18} />当前索引没有识别到代码模块</div>}
-      </div>
-    </div>
-    {modules.length > 0 && dependencyCount === 0 && <div className="graph-empty-note">已读取真实模块与文件，但静态分析暂未识别到模块间相对导入关系；这不代表项目没有运行时依赖。</div>}
-  </div>;
 }
 
 function ActivityItem({ event, active, onClick }) {
@@ -2198,6 +2344,7 @@ function HealthGovernancePage({ projectId, onNotify, onSetAdmin }) {
     if (filter === 'critical' || filter === 'high' || filter === 'medium' || filter === 'low') return issue.severity === filter && issue.status !== 'resolved';
     return true;
   });
+  useEvidence(issueRows);
   const healthLabel = ({ critical: '严重风险', attention: '需要关注', healthy: '当前规则未发现重大问题', insufficient_evidence: '证据不足' })[report?.status] || '尚未扫描';
   const statusLabel = ({ open: '待处理', acknowledged: '已确认', in_progress: '处理中', deferred: '延期复查', pending_confirmation: '待人工确认消退', resolved: '已关闭' });
   const severityLabelLocal = ({ critical: '严重', high: '高', medium: '中', low: '提示', info: '信息' });
@@ -2243,8 +2390,10 @@ function CopyIcon() { return <Code2 size={12} />; }
 
 function QualityDrawer({ quality, onClose, onOpenFile }) {
   const [filter, setFilter] = useState('all');
+  const link = React.useContext(EvidenceContext);
   const issues = quality.issues.filter((issue) => filter === 'all' || issue.severity === filter);
-  return <div className="drawer-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><aside className="quality-drawer"><div className="drawer-header"><div><div className="panel-kicker">CONTINUOUS QUALITY GATE</div><h3>质量与风险检查</h3><p>本地轻量规则扫描结果，可扩展接入 ESLint、Semgrep、CodeQL 与项目测试任务。</p></div><button className="icon-button" onClick={onClose}><X size={17} /></button></div><div className="quality-summary-row"><div><b>{quality.total}</b><small>命中项</small></div><div><b>{quality.critical}</b><small>高风险</small></div><div><b>{quality.warnings}</b><small>中风险</small></div></div><div className="filter-tabs"><button className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>全部 {quality.total}</button><button className={filter === 'high' ? 'active' : ''} onClick={() => setFilter('high')}>高危</button><button className={filter === 'medium' ? 'active' : ''} onClick={() => setFilter('medium')}>中危</button><button className={filter === 'low' ? 'active' : ''} onClick={() => setFilter('low')}>提示</button></div><div className="drawer-issues">{issues.map((issue) => <button key={issue.id} className="drawer-issue" disabled={!issue.filePath} onClick={() => onOpenFile(issue.filePath)}><div className={`issue-mark ${issue.severity}`} /><div className="drawer-issue-copy"><div><b>{issue.title}</b><span className={`risk-pill ${riskClass(severityLabel(issue.severity))}`}>{severityLabel(issue.severity)}</span></div><code>{issue.filePath}:{issue.line}</code><pre>{issue.snippet}</pre><p>{issue.advice}</p></div><ChevronRight size={15} /></button>)}{!issues.length && <div className="drawer-clean"><CheckCircle2 size={24} /><b>当前筛选下没有问题</b><span>请注意：内置规则不等于完整代码质量认证。</span></div>}</div><div className="drawer-foot">扫描时间：{quality.scannedAt ? new Date(quality.scannedAt).toLocaleString('zh-CN') : '—'} · 扫描结果仅覆盖当前可识别文件</div></aside></div>;
+  useEvidence(issues);
+  return <div className="drawer-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><aside className="quality-drawer"><div className="drawer-header"><div><div className="panel-kicker">CONTINUOUS QUALITY GATE</div><h3>质量与风险检查</h3><p>本地轻量规则扫描结果，可扩展接入 ESLint、Semgrep、CodeQL 与项目测试任务。</p></div><button className="icon-button" onClick={onClose}><X size={17} /></button></div><div className="quality-summary-row"><div><b>{quality.total}</b><small>命中项</small></div><div><b>{quality.critical}</b><small>高风险</small></div><div><b>{quality.warnings}</b><small>中风险</small></div></div><div className="filter-tabs"><button className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>全部 {quality.total}</button><button className={filter === 'high' ? 'active' : ''} onClick={() => setFilter('high')}>高危</button><button className={filter === 'medium' ? 'active' : ''} onClick={() => setFilter('medium')}>中危</button><button className={filter === 'low' ? 'active' : ''} onClick={() => setFilter('low')}>提示</button></div><div className="drawer-issues">{issues.map((issue) => <button key={issue.id} className="drawer-issue" disabled={!link?.index.has(issue.filePath)} onClick={() => link.locate(issue.filePath, issue.line)}><div className={`issue-mark ${issue.severity}`} /><div className="drawer-issue-copy"><div><b>{issue.title}</b><span className={`risk-pill ${riskClass(severityLabel(issue.severity))}`}>{severityLabel(issue.severity)}</span></div><code>{issue.filePath}:{issue.line}</code><pre>{issue.snippet}</pre><p>{issue.advice}</p></div><ChevronRight size={15} /></button>)}{!issues.length && <div className="drawer-clean"><CheckCircle2 size={24} /><b>当前筛选下没有问题</b><span>请注意：内置规则不等于完整代码质量认证。</span></div>}</div><div className="drawer-foot">扫描时间：{quality.scannedAt ? new Date(quality.scannedAt).toLocaleString('zh-CN') : '—'} · 扫描结果仅覆盖当前可识别文件</div></aside></div>;
 }
 
 function riskClass(risk) {
