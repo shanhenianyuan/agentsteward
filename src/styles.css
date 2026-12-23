@@ -1533,3 +1533,39 @@ body:has(.atlas){overflow:hidden}
 .fn-side .wire{cursor:help}
 .fn-side .wire:hover{color:white;background-color:#113049}
 }
+.live-stage{display:flex;align-items:center;gap:9px;font-size:14px;color:#7ee9ef;margin:10px 0;flex-wrap:wrap}
+.live-stage strong{color:#ffd68e}
+.index-progress-panel .index-progress-track i{transition:width .12s linear}
+.business-layer .fnmap{gap:10px;bottom:12px}
+.fnmap select{background:#112b43;color:#caf4ff;border:1px solid #277493;border-radius:8px;padding:10px}
+.fnmap .logic-map{padding:10px 16px;background:#0c2238;border:1px solid #275773;border-radius:14px;display:grid;gap:9px;min-width:0}
+.logic-map>div{display:flex;align-items:center;gap:14px;overflow:auto;font-size:13px;white-space:nowrap;color:#91cadf}
+.logic-map>div>b{margin-right:auto;font-size:15px;color:#85f3e2}
+.logic-map .logic-node{flex:1;min-width:175px;overflow:hidden;text-align:left;border-left:3px solid #41bcdb}
+.logic-node b,.logic-node small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.logic-map>div:first-child :is(input,button){padding:6px 10px}
+.logic-map>div:first-child input{width:156px}
+.logic-map span{color:#ffc270}
+.business-layer .fn-flow main{gap:9px;padding:18px}
+.business-layer .fn-side article{margin:12px 0}
+.business-layer .fn-side article button:first-child{padding:12px}
+@media(max-height:710px){.fnmap footer{display:none}.business-layer .fnmap{overflow:auto}.fn-flow{min-height:310px}}
+.business-layer .fnmap{inset:65px 3vw 12px;gap:8px}
+.journey-head,.route,.fn-picker{display:flex;align-items:center;gap:12px}
+.journey-head strong{color:#79e6ef}
+.journey-head button{margin-left:auto}
+.journey-head select,.journey-head button,.fn-picker select{padding:6px 12px}
+.route{overflow:auto;padding:7px 0;scrollbar-width:thin;color:#60e4e9}
+.route .step{flex:1;min-width:max-content;text-align:left;padding:10px 14px}
+.route .step[aria-pressed=true]{box-shadow:inset 0 3px #59efeb;background:#104256}
+.route .step small{margin:2px 0 0}
+.fn-picker{font-size:13px;color:#a5bed1}
+.fn-picker select{max-width:55vw}
+.fnmap .editor{inset:0;z-index:3}
+.fnmap .editor>div{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}
+.editor b{min-width:180px}.editor input{flex:1}
+.logic-map .entry-rail button{max-width:270px;flex-shrink:0;overflow:hidden;text-overflow:ellipsis}
+.entry-rail small{overflow:hidden;text-overflow:ellipsis}
+.business-layer .fnmap .fn-detail{z-index:4}
+.fnmap .open-entry{color:#72e8fc}
+@media(max-height:820px),(max-width:960px){.business-layer .fnmap{overflow:auto}.fn-flow{min-height:365px}.fnmap footer{display:none}.journey-head small{display:none}.business-layer .fnmap{top:110px}}

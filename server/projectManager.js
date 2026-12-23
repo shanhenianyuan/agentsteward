@@ -455,7 +455,8 @@ export class ProjectManager {
     return project;
   }
 
-  async registerUpload(name, files) {
+  async registerUpload(name, files, report = ()=>{}) {
+    let written=0;
     const projectId = id('prj');
     const root = path.join(this.dataDir, 'uploads', projectId);
     await fs.mkdir(root, { recursive: true, mode: 0o700 });
@@ -480,7 +481,9 @@ export class ProjectManager {
         if (!directories.has(dir)) directories.set(dir, fs.mkdir(dir, { recursive: true, mode: 0o700 }));
         await directories.get(dir);
         await fs.writeFile(destination, buffer, { flag: 'wx', mode: 0o600 });
-        records[index] = { path: relative, size: buffer.length, mtime: (await fs.stat(destination)).mtimeMs };
+        records[index] = { path: relative, size: buffer.length, mtime: Date.now() };
+        written++;
+        if(written===writes.size||written%25===0)report(written,writes.size);
       } catch (error) { failure = error; }
     });
     if (failure) {
@@ -1066,7 +1069,10 @@ export class ProjectManager {
           });
           let quality;
           try {
-            quality = await this.scanQuality(project, architecture.files);
+            quality = await this.scanQuality(project, architecture.files,(done,total)=>{
+              if ((this.codeRevisions.get(project.id)||0)===activeRevision)
+                this.setIndexState(project.id,{progress:94+Math.floor(5*done/total),stage:`质量检查 · ${done} / ${total} 文件`});
+            });
           } catch (error) {
             const reason = String(error?.message || error).slice(0, 500);
             this.logger.warn(`[index:${project.id}] quality baseline unavailable; code inventory remains usable: ${reason}`);
@@ -1195,7 +1201,7 @@ export class ProjectManager {
     return {
       project: { id: project.id, name: project.name, source: project.source },
       index: this.getIndexStatus(project.id),
-      architecture: { ...architecture, callEvidence: (architecture.callGraph?.edges || []).filter(e=>e.callerFile!==e.calleeFile).slice(0,8000).map(e=>[e.callerFile,e.calleeFile,e.caller,e.callee]), callGraph: undefined, activeFiles: [...activeFiles] },
+      architecture: { ...architecture, logicEdges: (architecture.callGraph?.edges || []).slice(0,8000).map(e=>[e.callerFile,e.calleeFile,e.caller,e.callee,e.line]), callGraph: undefined, activeFiles: [...activeFiles] },
       summary, agents, events, quality, qualityRuns, gate, git, traces,
       parser, activityBuckets, telemetry: { events24h: events24h.length, unattributedChanges, ambiguousChanges, lastEventAt: projectEvents[0]?.receivedAt || projectEvents[0]?.timestamp || null },
       system: { dataPersistence: Boolean(this.eventStore), eventRetention: 3000, generatedAt: new Date().toISOString() }
@@ -1248,6 +1254,10 @@ export class ProjectManager {
     const inventory = buildInventoryArchitecture(records, this.snapshots.get(project.id) || null);
     onPreview({ level: 'inventory', stage: '目录扫描完成，已显示模块与文件分布', architecture: inventory });
     onProgress({ stage: '并行解析源码与代码符号', progress: 8, filesIndexed: 0, totalFiles: records.length, modules: inventory.modules.length, dependencyEdges: 0 });
+    let reportGraph=()=>{};
+    const early=this.scheduleGraph && fresh===records
+      ? this.scheduleGraph(project.path,records.map(f=>f.path),(done,total)=>reportGraph(done,total)).catch(()=>null)
+      : null;
     const fingerprintFiles = new Map();
     const moduleMap = new Map();
     const sourceSnapshot = new Map(this.snapshots.get(project.id) || []);
@@ -1300,7 +1310,7 @@ export class ProjectManager {
       indexedFileCount += 1;
       if (indexedFileCount === records.length || indexedFileCount % 10 === 0) {
         const ratio = records.length ? indexedFileCount / records.length : 1;
-        onProgress({ stage: '并行解析源码与代码符号', progress: Math.min(78, 8 + Math.round(ratio * 70)), filesIndexed: indexedFileCount, totalFiles: records.length, parseCacheHits, parseCacheMisses });
+        onProgress({ stage: '解析源码 · '+record.path, progress: Math.min(78, 8 + Math.round(ratio * 70)), filesIndexed: indexedFileCount, totalFiles: records.length, parseCacheHits, parseCacheMisses });
       }
       return {
         path: record.path, name: path.basename(record.path), module: moduleName,
@@ -1385,10 +1395,11 @@ export class ProjectManager {
     });
     onProgress({ stage: '建立函数调用与符号引用图谱', progress: 88, filesIndexed: indexedFileCount, totalFiles: records.length, modules: moduleMap.size, dependencyEdges: edges.length });
     await new Promise(resolve => setImmediate(resolve));
-    const callGraph = await buildTypeScriptCallGraph(project.path, fileModels.map(file => file.path), (done, total) => {
+    reportGraph = (done, total) => {
       onProgress({ stage: `分析调用与引用 · ${done} / ${total} 个 JS/TS 文件`,
         progress: 88 + Math.floor(5 * done / total), filesIndexed: indexedFileCount, totalFiles: records.length });
-    });
+    };
+    const callGraph = (await early) || await (this.scheduleGraph||buildTypeScriptCallGraph)(project.path,fileModels.map(file=>file.path),reportGraph);
     const knownFileEdges = new Set(fileEdges.map((edge) => `${edge.source}->${edge.target}`));
     for (const edge of callGraph.fileEdges || []) {
       const key = `${edge.source}->${edge.target}`;
@@ -1444,16 +1455,25 @@ export class ProjectManager {
     };
   }
 
-  async scanQuality(project, fileModels = null) {
+  async scanQuality(project, fileModels = null, report=null) {
+    const cached=report?this.snapshots.get(project.id):null;
+    let scanned=0;
     const files = fileModels || (await this.analyzeProject(project)).files;
     const issues = [];
     let critical = 0;
     let warnings = 0;
     for (const file of files) {
-      const ext = path.extname(file.path).toLowerCase();
-      if (!SOURCE_EXTENSIONS.has(ext) && !['.json', '.yaml', '.yml'].includes(ext)) continue;
-      let content = '';
-      try { content = await readWorkspaceText(project.path, file.path); } catch { continue; }
+      if(report && scanned && scanned%40===0){
+        report(scanned,files.length);
+        await new Promise(resolve=>setImmediate(resolve));
+      }
+      scanned++;
+      const ext=path.extname(file.path).toLowerCase();
+      if (!SOURCE_EXTENSIONS.has(ext) && !['.json','.yaml','.yml'].includes(ext)) continue;
+      let content=cached?.get(file.path);
+      if(typeof content!=='string'||crypto.createHash('sha256').update(content).digest('hex')!==file.contentHash){
+        try {content=await readWorkspaceText(project.path,file.path);} catch {continue;}
+      }
       const patterns = [
         { re: /\bdebugger\s*;?/, title: '遗留调试语句', severity: 'high', advice: '提交前移除 debugger，避免调试入口进入生产代码。' },
         { re: /\beval\s*\(/, title: '动态代码执行', severity: 'high', advice: '检查动态执行的输入来源，优先改为显式解析或白名单分发。' },
@@ -1484,6 +1504,7 @@ export class ProjectManager {
         }
       });
     }
+    report?.(scanned,files.length);
     return { critical, warnings, total: issues.length, issues: issues.slice(0, 240), source: 'heuristic', ruleset: 'agentsteward-baseline-v2', scannedFiles: files.length, scannedAt: new Date().toISOString() };
   }
 

@@ -49,7 +49,18 @@ function useEvidence(data) {
   }, [data, context]);
 }
 
+function LiveStatus({signal,label}){
+ const [start]=useState(Date.now);
+ const [now,tick]=useState(Date.now);
+ const [last,seen]=useState(Date.now);
+ useEffect(()=>{seen(Date.now());},[signal]);
+ useEffect(()=>{const timer=setInterval(()=>tick(Date.now()),500);return ()=>clearInterval(timer);},[]);
+ const age=Math.max(0,Math.floor((now-last)/1000));
+ return <div className="live-stage"><Loader2 className="spin" size={15}/>{label} · 已用 {Math.floor((now-start)/1000)} 秒 {age>=5&&<strong>距上次更新 {age} 秒{age>=25?'，请检查服务连接':''}</strong>}</div>;
+}
 function App() {
+  const uploadKey=useRef(null);
+  const [written,setWritten]=useState(null);
   const [transfer, setTransfer] = useState(null);
   const [listError, setListError] = useState('');
   const [projects, setProjects] = useState([]);
@@ -254,6 +265,10 @@ function App() {
       socket.onmessage = (message) => {
         try {
           const payload = JSON.parse(message.data);
+          if(payload.type==='upload.progress'){
+            if(payload.uploadId===uploadKey.current)setWritten(payload);
+            return;
+          }
           if (payload.type === 'connection.ready') return;
           if (payload.type === 'project.registered') loadProjects().catch(() => {});
           if (payload.projectId === projectId && payload.type === 'project.architecture.preview') {
@@ -368,12 +383,15 @@ function App() {
     event.preventDefault();
     if (transfer !== null || busy || !folder?.files?.length) return;
     setBusy(true);
+    setWritten(null);
+    uploadKey.current=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
     setTransfer(0);
     loadGraphEngine().catch(() => {});
     try {
       // Paint the workspace before building a large multipart body.
       await new Promise(resolve => setTimeout(resolve, 0));
       const form = new FormData();
+      form.append('uploadId',uploadKey.current);
       form.append('name', name.trim() || folder.name);
       for (const item of folder.files) {
         form.append('files', item.file, item.file.name);
@@ -646,6 +664,7 @@ function App() {
       <p>{fmt(selectedFolder.files.length)} 个文件 · {formatBytes(selectedFolder.totalBytes)} · 接收后自动解析并绘制依赖图</p></div></div>
     <section className="index-progress-panel"><div className="index-progress-top"><div><span>{transfer === 100 ? '上传完成，正在建立项目清单' : '正在上传代码'}</span><b>{transfer}%</b></div></div>
       <div className="index-progress-track" role="progressbar" aria-label="上传进度" aria-valuenow={transfer}><i style={{width: transfer + '%'}} /></div>
+      <LiveStatus signal={written||transfer} label={written?`服务端已写入 ${written.done} / ${written.total} 个文件`:transfer===100?"等待服务端确认": "正在传输文件"}/>
       <div className="index-phase-row">{['上传代码','建立清单','解析源码','构建依赖','生成架构'].map((label,i) =>
         <div key={label} className={'index-phase ' + (i === 0 && transfer === 100 ? 'done' : i === Number(transfer === 100) ? 'active' : '')}><i>{i === 0 && transfer === 100 ? '✓' : ''}</i>{label}</div>)}</div></section>
   </main></div>;
@@ -2084,7 +2103,7 @@ function CodeArchitecturePage({ registry, view, onView, children, event, project
   const showBusiness=business && !deep && view==='architecture';
   return <div className={'code-architecture-page atlas'+(menu?' menu-open':'')}>
     <div className={'code-architecture-layout studio'+(deep?' is-deep':'')+(mini?'':' mini-off')}>
-      <div hidden={!showBusiness} className="business-layer"><FunctionMap architecture={architecture} registry={registry} open={inspectFile} manage={()=>onView('features')}/></div>
+      <div hidden={!showBusiness} className="business-layer"><FunctionMap projectId={project.id} architecture={architecture} registry={registry} open={inspectFile} manage={()=>onView('features')}/></div>
       <nav className="atlas-top"  aria-label="INTERACTIVE TOPOLOGY">
         <button aria-label="工程菜单" onClick={()=>setMenu(!menu)}>☰</button>
         <button onClick={()=>enter(root)} title="返回全局模块图谱"><Network size={16}/> {project.name}</button>
@@ -2173,6 +2192,7 @@ function ArchitectureIndexWorkspace({ projectName, status, preview, errorMessage
       <section className="index-progress-panel">
         <div className="index-progress-top"><div><span aria-live="polite">解析进度 · {stage}</span><b>{isFailed ? '任务中断' : status?.status === 'ready' ? '100%' : `${progress}%`}</b></div><small>{fmt(status?.filesIndexed || 0)} / {fmt(status?.totalFiles || summary.files || 0)} 个文件已索引</small></div>
         <div className="index-progress-track" role="progressbar" aria-label={stage} aria-valuenow={ready ? 100 : progress}><i style={{ width: `${status?.status === 'ready' ? 100 : progress}%` }} /></div>
+        {!isFailed && <LiveStatus signal={status?.updatedAt||stage} label={ready?"加载功能拓扑":"正在建立索引"}/>}
         <div className="index-phase-row">{phases.map((phase) => <div className={`index-phase ${phase.done ? 'done' : phase.active ? 'active' : ''}`} key={phase.label}><i>{phase.done ? '✓' : ''}</i><span>{phase.label}</span></div>)}</div>
       </section>
       <section className="index-metrics-grid">

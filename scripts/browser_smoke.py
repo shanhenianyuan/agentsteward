@@ -43,6 +43,15 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
    assert len(uploads)==1 and '上传进度' in stages and len(stages)>1
    print(p.locator('.code-architecture-layout').inner_text()[:550])
    p.wait_for_timeout(300)
+   assert 'run' in p.locator('.logic-map').inner_text()
+   assert 'sum' in p.locator('.logic-map').inner_text()
+   p.locator('.open-entry').click()
+   p.locator('.entry-rail button').nth(1).click()
+   p.locator('.open-entry').click()
+   p.get_by_text('编排流程',exact=True).click()
+   p.locator('.editor select').select_option(index=1)
+   p.get_by_text('保存流程',exact=True).click()
+   assert p.locator('.route .step').count()==1
    p.locator('.fn-flow main button').first.click()
    p.locator('.fn-detail button').first.click()
    p.get_by_text('目录图',exact=True).click()

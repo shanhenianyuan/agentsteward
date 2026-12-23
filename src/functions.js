@@ -78,7 +78,7 @@ export function functionalMap(arch,registry){
    const from=owners.get(source),to=owners.get(target);
    if(from?.length===1&&to?.length===1)link(from[0],to[0],kind,proof);
  }
- for(const e of arch.callEvidence||[])connect(e[0],e[1],'静态调用',e[2]+' → '+e[3]);
+ for(const e of arch.callEvidence||arch.logicEdges||[])connect(e[0],e[1],'静态调用',e[2]+' → '+e[3]);
  for(const e of arch.fileEdges||[])connect(e.source,e.target,'导入依赖',e.source+' → '+e.target);
  const edges=[...relations.values()];
  for(const g of groups){
@@ -87,4 +87,43 @@ export function functionalMap(arch,registry){
  }
  const rank=g=>(g.name==='待归类实现'?-100000:g.managed?100000:0)+10*(g.incoming.length+g.outgoing.length)+Math.min(9,g.files.size);
  return groups.sort((a,b)=>rank(b)-rank(a));
+}
+
+export function domain(g){
+ if(g.managed && g.name.includes('/'))return g.name.split('/')[0];
+ if(/订单|支付|商品|库存/.test(g.name))return '交易业务';
+ if(/任务|功能|风险|观测|代码|智能体/.test(g.name))return '工程治理';
+ if(/认证|用户|消息/.test(g.name))return '用户服务';
+ if(/接口|界面|可视化|文件|持久化/.test(g.name))return '应用支撑';
+ return g.managed?'已登记业务':'待确认';
+}
+
+// Follow matching qualified symbols only. Never join different functions by filename.
+export function implementation(arch,group){
+ const key=(file,name)=>JSON.stringify([file,name]);
+ const links=arch.logicEdges||arch.callEvidence||[];
+ const starts=new Map();
+ const exits=new Map();
+ for(const [a,b,x,y,line] of links){
+   if(!a||!b||!x||!y||(a===b&&x===y))continue;
+   const id=key(a,x);
+   if(!exits.has(id))exits.set(id,[]);
+   exits.get(id).push({file:b,name:y,line});
+   if(group.files.has(a))starts.set(id,{file:a,name:x});
+ }
+ const paths=[];
+ for(const [id,first] of starts){
+   for(const second of exits.get(id)){
+     const last=exits.get(key(second.file,second.name))?.find(n=>key(n.file,n.name)!==id);
+     paths.push(last?[first,second,last]:[first,second]);
+   }
+ }
+ if(paths.length){
+   const priority=p=>p.length*5+Number(p[0].file!==p[1].file)*2+Number(p[0].name.includes('.')===false);
+   return paths.sort((a,b)=>priority(b)-priority(a));
+ }
+ for(const f of group.files.values()){
+   for(const s of f.symbols||[])paths.push([{file:f.path,name:s.qualifiedName||s.name,definition:s.line}]);
+ }
+ return paths;
 }
