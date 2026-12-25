@@ -23,6 +23,8 @@ services:
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_AUTO_ANALYZE: ${LLM_AUTO_ANALYZE:-false}
       DSH_ARCHITECTURE: ${DSH_ARCHITECTURE:-false}
+      DSH_SEND_SOURCE: ${DSH_SEND_SOURCE:-false}
+      DSH_MAX_BATCHES: ${DSH_MAX_BATCHES:-48}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
     volumes:
       - ./data:/app/.data

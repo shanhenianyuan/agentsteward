@@ -10,7 +10,7 @@ function Card({data}){
  const failed=members.reduce((n,g)=>n+g.fail,0);
  return <div className="factcard">
  <Handle type="target" position={Position.Left}/>
- <small>{scope?'功能模块':members.length+' 项功能'}　·　{files.size} 文件</small>
+ <small>{scope?'功能模块':members.length+' 个模块'}　·　{files.size} 文件</small>
  <b>{title}</b>
  <p>{scope?members[0].desc:members.map(g=>g.name).join(' / ')}</p>
  <span>{failed?failed+' 个失败用例':scope?members[0].evidence:members.filter(g=>g.tests).length+' 项有登记用例'}　↘</span>

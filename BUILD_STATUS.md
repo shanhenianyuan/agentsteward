@@ -1,3 +1,6 @@
+# 4.1.0
+Static checks, build, 222 automated tests and the local structural-pattern browser tests pass. Agent contracts are constrained by fixed-output test evidence; no paid model was connected and real model naming quality was not verified. Old screenshots represent historical versions only.
+
 # 4.0.0
 Static checks, build and 221 tests pass. Chromium exercised levels L1–L5 against this project's own `src` and `server`; screenshots are at `docs/screenshots/L1.png` through `L5.png`. A CodeBoarding repository sample was format-validated using its referenced paths. Combined three-engine runs, real paid model calls, production load and multi-language accuracy were not evaluated.
 

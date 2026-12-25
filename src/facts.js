@@ -36,15 +36,7 @@ export function external(data,arch){
  if(!features.length&&!edges.length)throw Error('没有匹配当前项目的相对路径');
  return {features,edges};
 }
-export function area(g){
- if(g.area)return g.area;
- if(g.unclassified)return '待确认职责';
- if(/交互|上传|文件传输|接口与调度/.test(g.name))return '接入与交互';
- if(/可视化|解析|智能架构/.test(g.name))return '架构理解';
- if(/任务|编排|智能体/.test(g.name))return '任务与执行';
- if(/观测|回归|质量|治理/.test(g.name))return '观测与保障';
- return domain(g);
-}
+export function area(g){return domain(g)}
 export function overview(groups,scope){
  const nodes=new Map(),pairs=new Map();
  const key=g=>scope?g.id:area(g);

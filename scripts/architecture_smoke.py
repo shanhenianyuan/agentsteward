@@ -40,8 +40,8 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
    stages=p.evaluate('Array.from(window.stages)')
    print(stages)
    assert len(uploads)==1 and '上传进度' in stages and len(stages)>1
-   p.get_by_label('搜索架构').fill('uploadFolder')
-   p.locator('.core h2').get_by_text('文件传输').wait_for()
+   p.get_by_label('搜索架构').fill('src/upload.js')
+   p.locator('.core h2').get_by_text('src/upload.js').wait_for()
    p.locator('.connector').filter(has_text='HTTP').first.click()
    assert '/api/projects/upload' in p.locator('.fn-detail').inner_text()
    p.locator('.fn-detail button').first.click()

@@ -16,7 +16,7 @@ export default function Network({groups,visit,explain,active}){
  const rows=large?[current]:list;
  return <section className="gridview">
   <div>读取方向　行使用方 → 列提供方　·　{links.length} 对关系　·　数字为证据条数
-   <select aria-label="关系类型" value={kind} onChange={e=>filter(e.target.value)}><option value="">全部关系</option>{['静态调用','导入依赖','登记依赖','HTTP 匹配','外部依赖','外部架构'].map(k=><option key={k}>{k}</option>)}</select>
+   <select aria-label="关系类型" value={kind} onChange={e=>filter(e.target.value)}><option value="">全部关系</option>{['静态调用','导入依赖','登记依赖','HTTP 匹配','外部依赖','外部架构','智能体解释'].map(k=><option key={k}>{k}</option>)}</select>
    {large&&<select aria-label="选择使用方" value={current.id} onChange={e=>set(e.target.value)}>{groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select>}
   </div>
   <div className="network-scroll"><table><thead><tr><th>选择功能查看实现</th>{cols.map((g,i)=><th key={g.id} title={g.name}>{String(i+1).padStart(2,'0')}</th>)}</tr></thead>

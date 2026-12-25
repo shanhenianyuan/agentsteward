@@ -18,10 +18,11 @@ export default function FunctionMap({changes=[],projectId,architecture,registry,
    if(!architecture.fingerprint||imports.length)return;
    const controller=new AbortController();
    setAgent({busy:true});
-   api('/projects/'+encodeURIComponent(projectId)+'/architecture-agent',{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({fingerprint:architecture.fingerprint})})
-    .then(data=>{if(!controller.signal.aborted)setAgent(data)})
+   let timer;
+   const poll=()=>api('/projects/'+encodeURIComponent(projectId)+'/architecture-agent',{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({fingerprint:architecture.fingerprint})})
+    .then(data=>{if(!controller.signal.aborted){if(data.features){explain(null)}setAgent(data);if(data.busy)timer=setTimeout(poll,1500)}})
     .catch(e=>{if(!controller.signal.aborted)setAgent({error:e.message})});
-   return ()=>controller.abort();
+   poll();return ()=>{clearTimeout(timer);controller.abort()};
  },[projectId,architecture.fingerprint,retry,imports]);
  const groups=useMemo(()=>{
    const base=[...(registry?.features||[])];
@@ -31,7 +32,7 @@ export default function FunctionMap({changes=[],projectId,architecture,registry,
      if(paths.length){base.push({...f,files:paths});paths.forEach(p=>used.add(p));}
    }
    const owned=new Set(base.filter(f=>f.source!=='architecture-discovery'&&f.status!=='deprecated').flatMap(f=>[...(f.files||[]),...(f.symbols||[]).map(s=>s.filePath)]));
-   const inferred=local||imports.length?[]:(agent.features||[]).map((f,order)=>({...f,order,files:f.files.filter(p=>!owned.has(p))})).filter(f=>f.files.length);
+   const inferred=local||imports.length?[]:(agent.features||[]).map(f=>({...f,blocks:f.blocks.filter(b=>!owned.has(b.file)),files:f.files.filter(p=>!owned.has(p))})).filter(f=>f.files.length);
    return functionalMap({...architecture,externalEdges:imports.flatMap(x=>x.edges)},{...registry,features:[...base,...inferred]});
  },[architecture,registry,agent,local,imports]);
  const byId=new Map(groups.map(g=>[g.id,g]));
@@ -44,6 +45,7 @@ export default function FunctionMap({changes=[],projectId,architecture,registry,
  return <section className="fnmap studio">
   <div className="levelbar">{['系统架构','子系统','业务流程','代码实现','变更治理'].map((t,i)=><button key={t} aria-pressed={level===i+1} onClick={()=>{go(i+1);mode(false);explain(null);search('')}}>L{i+1}　{t}</button>)}
    <span>{message||scope}</span>
+   {!imports.length&&(agent.error?<button title={agent.error} onClick={()=>reload(retry+1)}>分析失败 · 重试</button>:<small>{agent.busy?(agent.phase||'连接智能体')+' '+(agent.done||0)+' / '+(agent.batches||'…'):agent.enabled&&!local?'DSH · 已映射 '+agent.mapped+'/'+agent.total+' 块 · 跳过 '+agent.skipped+' 项':'结构模式 · 未使用智能命名'}</small>)}
    <label>导入图谱<input hidden type="file" accept=".json" onChange={async e=>{
      const file=e.target.files[0];e.target.value='';if(!file)return;
      try{
@@ -147,6 +149,7 @@ function Evidence({proof,go}){
 function Deep({g,changes,architecture,open,level,manage,visit}){
  const {changed,affected}=impact(g,changes);
  return <div className="deepfacts">
+ {level===4&&g.blocks?.map(b=><button key={b.id} onClick={()=>open(b.file,b.line)}><b>{b.name}</b> · {b.file} L{b.line}<small>{b.purpose}</small><code>{b.quote}</code></button>)}
  <h2>{g.name}　/　{level===4?'实现路径':'治理证据'}</h2>
  {level===4?<><Mapping key={g.id} group={g} architecture={architecture} open={open}/>
  {!!g.files.size&&<Evidence proof={{group:g}} go={open}/>}</>:<>

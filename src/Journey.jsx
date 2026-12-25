@@ -2,7 +2,7 @@ import React,{useState,useMemo} from 'react';
 import {journeys} from './journeys.js';
 
 export default function Journey({groups,current,pick,projectId,children,tools}){
- const key='agentsteward.flow.'+projectId;
+ const key='agentsteward.sourceflow.'+projectId;
  const [saved,save]=useState(()=>{try{const v=JSON.parse(localStorage.getItem(key));return Array.isArray(v)?v:[]}catch{return []}});
  const [active,setActive]=useState('');
  const [draft,edit]=useState(null);
@@ -30,7 +30,7 @@ export default function Journey({groups,current,pick,projectId,children,tools}){
      {route&&<select aria-label="选择使用流程" value={route.title} onChange={e=>{
        const r=flows.find(x=>x.title===e.target.value);setActive(r.title);pick(lookup.get(r.steps[0].id));
      }}>{flows.map(r=><option key={r.title}>{r.title}</option>)}</select>}
-     <small>{!route?'暂未匹配使用场景，以下仅展示代码关系':route.title==='智能体推断'?'DeepSeek Harness · 待核实':route.title==='我的流程'?'本机维护的业务顺序':'按功能名称推断的建议顺序 · 待确认'}</small>
+     <small>{!route?'暂未匹配使用场景，以下仅展示代码关系':route.title==='智能体推断'?'DeepSeek Harness · 待核实':route.title==='我的流程'?'本机维护的业务顺序':'待核实'}</small>
      {tools}
      <button onClick={()=>{warn('');edit(steps.map(s=>({...s})))}}>编排流程</button>
    </div>

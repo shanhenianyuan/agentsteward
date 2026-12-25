@@ -5,7 +5,7 @@ const arch={files:['orders.ts','payment.ts','tests/order.ts'].map(path=>({path})
 test('only indexed dependencies give directed links',()=>{
  const groups=functionalMap(arch);
  assert.equal(groups.length,2);
- assert.equal(groups.find(g=>g.name==='订单管理').outgoing[0].b.name,'支付结算');
+ assert.equal(groups.find(g=>g.name==='orders.ts').outgoing[0].b.name,'payment.ts');
 });
 test('managed semantics override guesses and latest per-case failure wins',()=>{
  const result=status=>({testResults:[{testCaseId:'t',status}]});
@@ -22,9 +22,9 @@ test('call paths require the precise intermediate file and symbol',()=>{
  assert.equal(chains[0][2].line,9);
 });
 import {journeys,operations} from '../../src/journeys.js';
-test('workflow follows suggested usage order and never invents absent steps',()=>{
+test('no built-in business ordering',()=>{
  const groups=['支付结算','无关服务','订单管理','商品管理'].map((name,id)=>({name,id}));
- assert.deepEqual(journeys(groups)[0].steps.map(s=>s.id),[3,2,0]);
+ assert.deepEqual(journeys(groups),[]);
  assert.equal(journeys(groups.slice(0,2)).length,0);
 });
 test('operation drill distinguishes same-named functions in separate files',()=>{
@@ -66,5 +66,5 @@ test('static HTTP relationships use method, path, and unambiguous endpoints',()=
  read('server/two.js',`app.get('/list',other)`);
  assert.deepEqual(map.resolve().map(x=>x.request),['POST /api/projects/upload']);
  const groups=functionalMap({files:['upload.js','server/index.js'].map(path=>({path})),httpEdges:map.resolve()});
- assert.ok(groups.find(g=>g.name==='文件传输').outgoing[0].proof.has('HTTP 匹配'));
+ assert.ok(groups.find(g=>g.name==='upload.js').outgoing[0].proof.has('HTTP 匹配'));
 });

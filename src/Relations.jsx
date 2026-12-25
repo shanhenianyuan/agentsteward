@@ -28,7 +28,7 @@ export default function Relations({g,visit,explain,manage}){
  return <div className="relations">
   <Side g={g} left visit={visit} explain={explain}/>
   <div className="core">
-   <div className="origin">{g.managed?'业务登记':g.source==='external'?'图谱导入':g.source==='dsh'?'DSH 推断':g.unclassified?'目录分组':'本地推断'}<strong className={g.fail?'failed':''}>{g.evidence}</strong></div>
+   <div className="origin">{g.managed?'业务登记':g.source==='external'?'图谱导入':g.source==='dsh'?'DSH 推断':g.unclassified?'源码文件':'结构映射'}<strong className={g.fail?'failed':''}>{g.evidence}</strong></div>
    <h2>{g.name}</h2><p>{g.desc||'职责待补充'}</p>
    <div className="facts">{facts.map(([name,n])=><span key={name}><b>{n}</b>{name}</span>)}</div>
    <div className="verdict">{g.tests?'历史用例　通过 '+g.pass+' · 失败 '+g.fail+' · 未判定 '+(g.tests-g.executed):g.testFiles.size?'测试引用了实现，未登记执行结果':'暂无登记用例，无法判断验收结果'}</div>
