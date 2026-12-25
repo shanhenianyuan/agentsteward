@@ -31,3 +31,40 @@ test('operation drill distinguishes same-named functions in separate files',()=>
  const files=new Map(['a','b'].map(path=>[path,{path,symbols:[{name:'run'}]}]));
  assert.equal(operations({files},[[{file:'a',name:'run'}]]).length,2);
 });
+test('test imports do not imply passing verification or new features',()=>{
+ const groups=functionalMap({files:['orders.ts','tests/order.ts','order_test.py'].map(path=>({path})),fileEdges:[{source:'tests/order.ts',target:'orders.ts'}]});
+ assert.equal(groups.length,1);
+ assert.equal(groups[0].testFiles.size,1);
+ assert.equal(groups[0].pass,0);
+ assert.equal(groups[0].evidence,'有测试引用');
+});
+test('unknown capabilities retain independent folder boundaries',()=>{
+ const groups=functionalMap({files:[{path:'lib/foam/x.ts'},{path:'lib/pool/y.ts'}],logicEdges:[['lib/foam/x.ts','lib/pool/y.ts','x','y',33]]});
+ assert.equal(groups.length,2);
+ assert.match([...groups.find(g=>g.outgoing.length).outgoing[0].proof.get('静态调用')][0],/L33/);
+});
+test('failed execution takes precedence over a matching source file',()=>{
+ const [g]=functionalMap(arch,{features:[{id:'a',name:'下单',source:'managed',files:['orders.ts'],acceptanceCriteria:['ok']}],testCases:[{id:'a1',featureIds:['a']}],testRuns:[{testResults:[{testCaseId:'a1',status:'failed'}]}]});
+ assert.equal(g.evidence,'用例失败');
+ assert.equal(g.criteria,1);
+});
+import ts from 'typescript';
+import {httpMap} from '../httpMap.js';
+test('static HTTP relationships use method, path, and unambiguous endpoints',()=>{
+ const map=httpMap(ts);
+ function read(file,body){
+  const ast=ts.createSourceFile(file,body,ts.ScriptTarget.Latest,true);
+  function walk(n){
+    if(ts.isCallExpression(n))map.collect(n,file,1);
+    ts.forEachChild(n,walk);
+  }
+  walk(ast);
+ }
+ read('upload.js',`request.open('POST','/api/projects/upload');fetch('/api/projects/upload');fetch('/list?q=1');fetch('/list',{...options});fetch(url);`);
+ read('server/index.js',`app.post('/api/projects/upload', handler);app.get('/list', handler)`);
+ assert.equal(map.resolve().length,2);
+ read('server/two.js',`app.get('/list',other)`);
+ assert.deepEqual(map.resolve().map(x=>x.request),['POST /api/projects/upload']);
+ const groups=functionalMap({files:['upload.js','server/index.js'].map(path=>({path})),httpEdges:map.resolve()});
+ assert.ok(groups.find(g=>g.name==='文件传输').outgoing[0].proof.has('HTTP 匹配'));
+});

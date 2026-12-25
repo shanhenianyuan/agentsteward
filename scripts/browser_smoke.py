@@ -38,6 +38,7 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
    if p.locator('.architecture-landing').count():
     p.locator('input[type=file]').set_input_files(str(demo))
    p.wait_for_selector('.code-architecture-page canvas')
+   p.locator('.levelbar button').nth(2).click()
    stages=p.evaluate('Array.from(window.stages)')
    print(stages)
    assert len(uploads)==1 and '上传进度' in stages and len(stages)>1
@@ -110,6 +111,7 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
    assert canvas.is_visible()
    p.reload()
    p.wait_for_selector('.code-architecture-page canvas')
+   p.locator('.levelbar button').nth(2).click()
    print('PASS')
   finally: b.close()
  finally:

@@ -37,7 +37,7 @@ export default function Journey({groups,current,pick,projectId,children,tools}){
    {children(steps)}
    {draft&&<section className="fn-detail editor">
     <h2>编排使用流程</h2><p>选择功能、修改动作名称、调整先后顺序。每个项目在此浏览器中保存一条自定义流程，清空保存可恢复建议。</p>
-    {draft.map((s,i)=><div key={s.id}><b>{i+1}　{lookup.get(s.id).name}</b>
+    {draft.map((s,i)=><div key={s.id}><b>{i+1}　{lookup.get(s.id)?.name||"功能已变化"}</b>
       <input aria-label={'动作 '+(i+1)} value={s.action} onChange={e=>edit(draft.map((d,j)=>i===j?{...d,action:e.target.value}:d))}/>
       <button disabled={!i} onClick={()=>change(i,-1)}>上移</button>
       <button disabled={i===draft.length-1} onClick={()=>change(i,1)}>下移</button>

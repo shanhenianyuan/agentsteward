@@ -1,39 +1,62 @@
 import React,{useMemo,useState,useEffect} from 'react';
 import Network from './Network.jsx';
 import Journey from './Journey.jsx';
-import {journeys,operations} from './journeys.js';
-import {domain,implementation,functionalMap} from './functions.js';
+import Relations from './Relations.jsx';
+import {operations} from './journeys.js';
+import {implementation,functionalMap} from './functions.js';
 
-export default function FunctionMap({projectId,architecture,registry,open,manage,api}){
+import {external,area,impact} from './facts.js';
+const Atlas=React.lazy(()=>import('./Atlas.jsx'));
+export default function FunctionMap({changes=[],projectId,architecture,registry,open,manage,api}){
+ const [level,go]=useState(1),[scope,scopeTo]=useState(''),[imports,load]=useState([]),[message,note]=useState('');
  const [agent,setAgent]=useState({}), [retry,reload]=useState(0);
  const [local,toggle]=useState(false);
  const [id,select]=useState(''),[proof,explain]=useState(null);
  const [network,mode]=useState(false);
  const [query,search]=useState('');
  useEffect(()=>{
-   if(!architecture.fingerprint)return;
+   if(!architecture.fingerprint||imports.length)return;
    const controller=new AbortController();
    setAgent({busy:true});
    api('/projects/'+encodeURIComponent(projectId)+'/architecture-agent',{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({fingerprint:architecture.fingerprint})})
     .then(data=>{if(!controller.signal.aborted)setAgent(data)})
     .catch(e=>{if(!controller.signal.aborted)setAgent({error:e.message})});
    return ()=>controller.abort();
- },[projectId,architecture.fingerprint,retry]);
+ },[projectId,architecture.fingerprint,retry,imports]);
  const groups=useMemo(()=>{
-   const base=registry?.features||[];
+   const base=[...(registry?.features||[])];
+   const used=new Set(base.flatMap(f=>f.source==='architecture-discovery'?[]:f.files||[]));
+   for(const source of imports)for(const f of source.features){
+     const paths=f.files.filter(p=>!used.has(p));
+     if(paths.length){base.push({...f,files:paths});paths.forEach(p=>used.add(p));}
+   }
    const owned=new Set(base.filter(f=>f.source!=='architecture-discovery'&&f.status!=='deprecated').flatMap(f=>[...(f.files||[]),...(f.symbols||[]).map(s=>s.filePath)]));
-   const inferred=local?[]:(agent.features||[]).map((f,order)=>({...f,order,files:f.files.filter(p=>!owned.has(p))})).filter(f=>f.files.length);
-   return functionalMap(architecture,{...registry,features:[...base,...inferred]});
- },[architecture,registry,agent,local]);
+   const inferred=local||imports.length?[]:(agent.features||[]).map((f,order)=>({...f,order,files:f.files.filter(p=>!owned.has(p))})).filter(f=>f.files.length);
+   return functionalMap({...architecture,externalEdges:imports.flatMap(x=>x.edges)},{...registry,features:[...base,...inferred]});
+ },[architecture,registry,agent,local,imports]);
  const byId=new Map(groups.map(g=>[g.id,g]));
  const tools=<>
   <button aria-pressed={network} onClick={()=>mode(!network)}>{network?'返回业务流程':'全局关系图'}</button>
   {!network&&<input value={query} placeholder="搜索功能、文件或函数" aria-label="搜索架构" onChange={e=>search(e.target.value)}/>}
-  {agent.error?<button title={agent.error} onClick={()=>reload(retry+1)}>分析失败 · 重试</button>:agent.enabled?<button onClick={()=>{toggle(!local);select('')}}>{local?'切到智能分析':'切到本地分析'}</button>:<small>{agent.busy?'DeepSeek Harness 分析中…':'本地分析 · DSH 未启用'}</small>}
+  {imports.length?<small>外部图谱</small>:agent.error?<button title={agent.error} onClick={()=>reload(retry+1)}>分析失败 · 重试</button>:agent.enabled?<button onClick={()=>{toggle(!local);select('')}}>{local?'切到智能分析':'切到本地分析'}</button>:<small>{agent.busy?'DeepSeek Harness 分析中…':'本地分析 · DSH 未启用'}</small>}
  </>;
  if(!groups.length)return <div className="fn-empty">暂无可映射的功能 <button onClick={manage}>维护功能清单</button></div>;
  return <section className="fnmap studio">
-  <Journey groups={groups} projectId={projectId} pick={g=>{select(g.id);search('')}} tools={tools}>
+  <div className="levelbar">{['系统架构','子系统','业务流程','代码实现','变更治理'].map((t,i)=><button key={t} aria-pressed={level===i+1} onClick={()=>{go(i+1);mode(false);explain(null);search('')}}>L{i+1}　{t}</button>)}
+   <span>{message||scope}</span>
+   <label>导入图谱<input hidden type="file" accept=".json" onChange={async e=>{
+     const file=e.target.files[0];e.target.value='';if(!file)return;
+     try{
+       if(file.size>32*1024*1024)throw Error('图谱超过 32MB');
+       const result=external(JSON.parse(await file.text()),architecture);
+       load(old=>[...old.filter(x=>!!x.features.length!==!!result.features.length),result]);
+       note('会话导入 · '+result.features.length+' 功能 / '+result.edges.length+' 关系');go(1);explain(null);select('');
+     }catch(err){note('导入失败 · '+err.message.slice(0,60))}
+   }}/></label>
+   {!!imports.length&&<button onClick={()=>{load([]);note('');go(1)}}>清除</button>}</div>
+  {level<=2?<React.Suspense fallback="加载架构画布…"><Atlas key={level} groups={groups} scope={level===1?'':groups.some(g=>area(g)===scope)?scope:area(groups[0])} pick={n=>{
+    scopeTo(area(n.members[0]));select(n.members[0].id);mode(false);search('');go(level+1);
+   }} inspect={edges=>explain({edges})}/></React.Suspense>:level>=4?<Deep g={byId.get(id)||groups[0]} changes={changes} architecture={architecture} open={open} level={level} manage={manage} visit={g=>{select(g.id);scopeTo(area(g));go(3)}}/>:<Journey groups={groups} projectId={projectId} pick={g=>{select(g.id);scopeTo(area(g));search('')}} tools={tools}>
    {steps=>{
     const order=new Map(steps.map((s,i)=>[s.id,{...s,index:i}]));
     const all=[...steps.map(s=>byId.get(s.id)),...groups.filter(g=>!order.has(g.id))].filter(Boolean);
@@ -41,59 +64,36 @@ export default function FunctionMap({projectId,architecture,registry,open,manage
     const rows=q?all.filter(g=>[g.name,g.desc,order.get(g.id)?.action].some(v=>v?.toLowerCase().includes(q))||[...g.files.values()].some(f=>f.path.toLowerCase().includes(q)||f.symbols?.some(s=>s.name?.toLowerCase().includes(q)))):all;
     const active=rows.find(g=>g.id===id)||rows[0];
     function visit(target){
-      mode(false);search('');select(target.id);
-      requestAnimationFrame(()=>document.getElementById('feature-'+target.id)?.scrollIntoView({block:'nearest'}));
+      mode(false);search('');select(target.id);scopeTo(area(target));
     }
-    if(network)return <Network groups={groups} active={active} visit={visit} explain={explain}/>;
-    return <>
-     <div className="lane titles"><b>01　使用路径 ↓</b><b>02　功能职责与实现</b><b>03　代码依赖 → 点击查看依据</b></div>
-     <div className="route lanes">
-      {!rows.length&&<p>没有匹配的功能或符号</p>}
-      {rows.map(g=>{
-        const s=order.get(g.id),chosen=active===g;
-        const links=[...g.outgoing,...g.incoming];
-        return <React.Fragment key={g.id}>
-         {!s&&g===all[steps.length]&&!q&&<div className="aux">关联能力　·　未确定操作顺序</div>}
-         <article id={'feature-'+g.id} className={'lane '+(chosen?'chosen ':'')+(s&&!q&&s.index<steps.length-1?'linked':'')}>
-          <button className={s?'step':'support'} aria-pressed={chosen} onClick={()=>select(g.id)}>
-           <i>{s?String(s.index+1).padStart(2,'0'):'◇'}</i>{s?.action||g.name}
-          </button>
-          <button className="responsibility" onClick={()=>select(g.id)}>
-           <b>{g.name}</b><span>{g.files.size} 文件　{g.symbols} 符号</span>
-           <small>{g.desc||domain(g)}</small>
-           <em>{g.state}{g.tests?' · 最近通过 '+g.pass+'/'+g.tests:''}</em>
-          </button>
-          <div className="connections">
-           {links.slice(0,chosen?links.length:2).map(e=>{
-             const out=e.a===g,n=out?e.b:e.a;
-             const [kind,ev]=e.proof.entries().next().value;
-             return <div key={out+n.id}>
-              <button className="trace" onClick={()=>explain(e)}>{out?'→':'←'} {kind} ×{ev.size}</button>
-              <button onClick={()=>visit(n)}>{n.name} ↗</button>
-             </div>
-           })}
-           {!links.length&&<small>暂无跨功能静态关系</small>}
-           {!chosen&&links.length>2&&<button onClick={()=>select(g.id)}>展开其余 {links.length-2} 条</button>}
-          </div>
-         </article>
-         {chosen&&<section className={'branch '+(s&&!q&&s.index<steps.length-1?'continues':'')}>
-          <div className="branch-head"><b>↳　{g.name}</b>　{g.managed?'业务登记':g.source==='dsh'?'智能体推断':'本地映射'}
-           <button onClick={manage}>验收与用例 · {g.tests}</button>
-           <button disabled={!g.files.size} onClick={()=>explain({group:g})}>下钻实现 · {g.files.size} 个文件</button>
-          </div>
-          <Mapping key={g.id} group={g} architecture={architecture} open={open}/>
-         </section>}
-        </React.Fragment>
+    if(network)return <Network groups={all} active={active} visit={visit} explain={explain}/>;
+    const primary=steps.length&&!q?rows.filter(g=>order.has(g.id)):rows;
+    const secondary=steps.length&&!q?rows.filter(g=>!order.has(g.id)):[];
+    return <section className="reading">
+     <div className="route ribbon">
+      {primary.map((g,i)=>{
+       const step=order.get(g.id);
+       return <React.Fragment key={g.id}>
+        {i>0&&step&&!q&&<span>→</span>}
+        <button className="step" title={g.desc} aria-pressed={g===active} onClick={()=>visit(g)}>
+         <b>{step&&!q?String(i+1).padStart(2,'0')+'  '+step.action:g.name}</b>
+         <small>{step&&!q?g.name:g.files.size+' 文件'}</small>
+         <em className={g.fail?'failed':''}>{g.evidence}</em>
+        </button>
+       </React.Fragment>
       })}
      </div>
-    </>
+     {!!secondary.length&&<div className="others">其他功能 {secondary.length}{secondary.map(g=><button key={g.id} aria-pressed={g===active} onClick={()=>visit(g)}>{g.name}</button>)}</div>}
+     {active?<React.Fragment key={active.id}>
+      <Relations g={active} visit={visit} explain={explain} manage={manage}/>
+      <Mapping group={active} architecture={architecture} open={open}/>
+     </React.Fragment>:<p>没有匹配的实现，请更换关键词。</p>}
+    </section>
    }}
-  </Journey>
+  </Journey>}
   {proof&&<section className="fn-detail">
    <button onClick={()=>explain(null)}>← 返回功能架构</button>
-   {proof.group?<><h2>{proof.group.name}　→　选择实现分支</h2>
-    <div>{[...proof.group.files.values()].map(f=><button key={f.path} onClick={()=>{explain(null);open(f.path)}}>{f.path}<small>{(f.symbols||[]).slice(0,4).map(s=>s.name).join(' · ')||'查看文件依赖'}</small></button>)}</div></>:
-    <><h2>{proof.a.name} → {proof.b.name}</h2>{[...proof.proof].map(([k,v])=><pre key={k}>{k} · {v.size}{'\n'}{[...v].join('\n')}</pre>)}</>}
+   {proof.edges?<div>{proof.edges.map((e,i)=><button key={i} onClick={()=>explain(e)}>{e.a.name} → {e.b.name}<small>{[...e.proof.keys()].join(' · ')}</small></button>)}</div>:<Evidence proof={proof} go={(file,line)=>{explain(null);open(file,line)}}/>}
   </section>}
  </section>
 }
@@ -125,4 +125,41 @@ function Mapping({group,architecture,open}){
    </React.Fragment>)}
    {!chain.length&&<small>{filter?'未找到匹配的实现':'暂无可追溯的调用或符号定义，请核对功能与实现文件的对应关系。'}</small>}</div>
  </section>
+}
+
+function Evidence({proof,go}){
+ const [page,change]=useState(0);
+ const group=proof.group;
+ const rows=group?[...group.files.values(),...[...group.testFiles].map(path=>({path,test:true}))]:
+   [...proof.proof].flatMap(([kind,set])=>[...set].map(text=>({kind,text,...proof.locations.get(text)})));
+ return <>
+  <h2>{group?group.name+'　/　实现与测试':proof.a.name+' → '+proof.b.name}</h2>
+  <nav>共 {rows.length} 条　<button disabled={!page} onClick={()=>change(page-1)}>上一页</button> {page+1} / {Math.ceil(rows.length/20)} <button disabled={(page+1)*20>=rows.length} onClick={()=>change(page+1)}>下一页</button></nav>
+  <section className="branches">
+   {rows.slice(page*20,page*20+20).map((r,i)=>group?
+    <article key={i}><button onClick={()=>go(r.path)}>{r.path}<small>{r.test?'测试引用 · 查看文件图':(r.symbols?.length||0)+' 个符号 · 展开文件图'}</small></button>
+     <span>→</span><section>{r.test?'测试引用不代表执行通过':r.symbols?.length?r.symbols.slice(0,5).map((s,j)=><button key={j} onClick={()=>go(r.path,s.line)}>{s.qualifiedName||s.name} · L{s.line}</button>):'未发现符号定义'}</section></article>:
+    <article key={i}><b>{r.kind}</b><span>→</span><section><pre>{r.text}</pre>{r.source&&<><button onClick={()=>go(r.source,r.line)}>查看使用方</button> <button onClick={()=>go(r.target,r.handlerLine)}>查看提供方</button></>}</section></article>)}
+  </section>
+ </>
+}
+
+function Deep({g,changes,architecture,open,level,manage,visit}){
+ const {changed,affected}=impact(g,changes);
+ return <div className="deepfacts">
+ <h2>{g.name}　/　{level===4?'实现路径':'治理证据'}</h2>
+ {level===4?<><Mapping key={g.id} group={g} architecture={architecture} open={open}/>
+ {!!g.files.size&&<Evidence proof={{group:g}} go={open}/>}</>:<>
+ <section className="governFlow">
+ <article><small>事件窗口</small><b>{changed.length} 条变更</b><span>{new Set(changed.map(e=>e.filePath)).size} 个涉及文件</span></article>→
+ <article><small>变更时的潜在影响</small><b>{affected.length} 项功能</b><span>{g.incoming.length} 项直接依赖 · {affected.length-g.incoming.length} 项间接依赖</span></article>→
+ <article><small>当前功能的回归证据</small><b>{g.tests} 项登记测试</b><span>{g.criteria} 条验收条件</span></article>
+ </section>
+ <p>{g.evidence}　·　历史通过 {g.pass}　失败 {g.fail}　验收条件 {g.criteria}</p>
+ <button onClick={manage}>查看验收与回归用例</button>
+ <h3>反向依赖范围</h3>{affected.map(n=><button key={n.id} onClick={()=>visit(n)}>{n.name} ↗</button>)}
+ <h3>当前事件窗口</h3>{!changed.length&&'未匹配变更记录'}
+ {changed.map((e,i)=><p key={i}><button onClick={()=>open(e.filePath)}>{e.filePath}</button>　{e.type}　{e.riskLevel||e.risk?.level||e.severity||'风险未评估'}　{e.createdAt}</p>)}
+ </>}
+ </div>
 }

@@ -755,7 +755,7 @@ function App() {
         </header>
 
         <div className="page-content">
-          <CodeArchitecturePage key={projectId} view={activePage} registry={featureData?.projectId===projectId?featureData:null} onView={setActivePage}
+          <CodeArchitecturePage key={projectId} view={activePage} changes={dashboard.events||[]} registry={featureData?.projectId===projectId?featureData:null} onView={setActivePage}
             event={selectedEvent}
             project={currentProject}
             architecture={dashboard.architecture}
@@ -1969,7 +1969,7 @@ function CodeArchitectureLanding({ projects, selectedFolder, projectName, setPro
   </div>;
 }
 
-function CodeArchitecturePage({ registry, view, onView, children, event, project, architecture, summary, indexStatus, selectedModule, onSelectModule, onOpenFile, selectedFile, fileContent, fileLoading, onCloseFile, onRescan, onAddProject }) {
+function CodeArchitecturePage({ changes, registry, view, onView, children, event, project, architecture, summary, indexStatus, selectedModule, onSelectModule, onOpenFile, selectedFile, fileContent, fileLoading, onCloseFile, onRescan, onAddProject }) {
   const modules = architecture?.modules || [];
   const [exploring,setExploring] = useState(false);
   const [trail,setTrail] = useState([]);
@@ -2101,7 +2101,7 @@ function CodeArchitecturePage({ registry, view, onView, children, event, project
   const showBusiness=business && !deep && view==='architecture';
   return <div className={'code-architecture-page atlas'+(menu?' menu-open':'')}>
     <div className={'code-architecture-layout studio'+(deep?' is-deep':'')+(mini?'':' mini-off')}>
-      <div hidden={!showBusiness} className="business-layer"><FunctionMap key={project.id+"-"+architecture.fingerprint} api={api} projectId={project.id} architecture={architecture} registry={registry} open={inspectFile} manage={()=>onView('features')}/></div>
+      <div hidden={!showBusiness} className="business-layer"><FunctionMap changes={changes} key={project.id+"-"+architecture.fingerprint} api={api} projectId={project.id} architecture={architecture} registry={registry} open={inspectFile} manage={()=>onView('features')}/></div>
       <nav className="atlas-top"  aria-label="INTERACTIVE TOPOLOGY">
         <button aria-label="工程菜单" onClick={()=>setMenu(!menu)}>☰</button>
         <button onClick={()=>enter(root)} title="返回全局模块图谱"><Network size={16}/> {project.name}</button>

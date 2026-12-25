@@ -1,6 +1,6 @@
 {
   "name": "agentsteward",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,12 +15,14 @@
   "dependencies": {
     "@dagrejs/dagre": "^1.1.5",
     "@deepseek-ai/dsh": "0.3.0-rc.4",
+    "@xyflow/react": "^13.1.0",
     "chokidar": "^4.0.3",
     "concurrently": "^9.1.2",
     "cors": "^2.8.5",
     "cytoscape": "^3.35.0",
     "diff": "^7.0.0",
     "dotenv": "^16.4.7",
+    "elkjs": "^0.12.2",
     "express": "^4.21.2",
     "lucide-react": "^0.468.0",
     "multer": "^2.5.0",

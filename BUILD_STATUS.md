@@ -1,3 +1,9 @@
+# 4.0.0
+Static checks, build and 221 tests pass. Chromium exercised levels L1–L5 against this project's own `src` and `server`; screenshots are at `docs/screenshots/L1.png` through `L5.png`. A CodeBoarding repository sample was format-validated using its referenced paths. Combined three-engine runs, real paid model calls, production load and multi-language accuracy were not evaluated.
+
+# 3.1.0
+`npm run check`, `npm run build`, `npm test` (218 passed), the Chromium `browser_smoke.py` and `architecture_smoke.py` all pass. Local mode validated journeys, matrix and relation evidence with this project's `server` and `src` directories. No paid model integration, production load testing or container builds were performed.
+
 # 3.0.0
 Node 24.24.0. `npm run check`, `npm run build`, 214 tests and the Chromium `browser_smoke.py` all pass. Screenshots taken in local mode with this project's own `server` and `src` directories. The official dsh headless subprocess was verified up to the missing-credentials hint. No paid model was connected; container builds, production load and business-inference accuracy were not verified.
 

@@ -1,3 +1,4 @@
+import {httpMap} from './httpMap.js';
 import path from 'node:path';
 import fs from 'node:fs';
 
@@ -206,6 +207,7 @@ export async function buildTypeScriptCallGraph(root, filePaths = [], report) {
     const edges = new Map();
     const referenceEdges = new Map();
     const fileEdges = new Map();
+    const http=httpMap(ts);
     let unresolvedCalls = 0;
     let externalCalls = 0;
     const unresolvedCallSites = [];
@@ -254,6 +256,7 @@ export async function buildTypeScriptCallGraph(root, filePaths = [], report) {
         }
         if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) addModuleEdge(sourceFile, node.moduleSpecifier.text, lineOf(sourceFile, node));
         if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) addModuleEdge(sourceFile, node.moduleSpecifier.text, lineOf(sourceFile, node));
+        if(ts.isCallExpression(node))http.collect(node,relative,lineOf(sourceFile,node));
         if (ts.isCallExpression(node) && node.arguments.length === 1 && ts.isStringLiteral(node.arguments[0])) {
           const expression = node.expression;
           if ((ts.isIdentifier(expression) && expression.text === 'require') || expression.kind === ts.SyntaxKind.ImportKeyword) {
@@ -335,7 +338,7 @@ export async function buildTypeScriptCallGraph(root, filePaths = [], report) {
     return {
       available: true, parser: 'typescript-compiler-api', nodes: [...nodes.values()].slice(0, maxNodes),
       edges: [...edges.values()].slice(0, maxCalls), referenceEdges: [...referenceEdges.values()].slice(0, maxReferences),
-      fileEdges: [...fileEdges.values()].slice(0, maxFiles), unresolvedCalls, unresolvedCallSites, unresolvedCallSitesTruncated, externalCalls, truncated,
+      httpEdges:http.resolve(), fileEdges: [...fileEdges.values()].slice(0, maxFiles), unresolvedCalls, unresolvedCallSites, unresolvedCallSitesTruncated, externalCalls, truncated,
       analyzedFiles: candidates.length, generatedAt: new Date().toISOString(),
       note: '静态调用与符号引用关系；动态分派、反射、依赖注入和字符串注册调用可能无法解析。'
     };
