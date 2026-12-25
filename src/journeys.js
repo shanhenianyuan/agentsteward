@@ -8,7 +8,8 @@ const templates=[
  ['服务请求',[[/界面|交互入口/,'发起请求'],[/服务接口/,'接收请求'],[/持久化/,'读写数据'],[/消息通知/,'发送通知']]]
 ];
 export function journeys(groups){
- return templates.map(([title,rules])=>{
+ const agent=groups.filter(g=>g.source==="dsh").sort((a,b)=>a.order-b.order);
+ const flows=templates.map(([title,rules])=>{
    const steps=[];
    for(const [pattern,action] of rules){
      const match=groups.find(g=>pattern.test(g.name)&&!steps.some(s=>s.id===g.id));
@@ -16,6 +17,8 @@ export function journeys(groups){
    }
    return {title,steps};
  }).filter(j=>j.steps.length>1).sort((a,b)=>b.steps.length-a.steps.length);
+ if(agent.length)flows.unshift({title:"智能体推断",steps:agent.map(({id,action})=>({id,action}))});
+ return flows;
 }
 export function operations(group,chains){
  const byEntry=new Map();

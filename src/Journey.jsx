@@ -1,7 +1,7 @@
 import React,{useState,useMemo} from 'react';
 import {journeys} from './journeys.js';
 
-export default function Journey({groups,current,pick,projectId}){
+export default function Journey({groups,current,pick,projectId,children,tools}){
  const key='agentsteward.flow.'+projectId;
  const [saved,save]=useState(()=>{try{const v=JSON.parse(localStorage.getItem(key));return Array.isArray(v)?v:[]}catch{return []}});
  const [active,setActive]=useState('');
@@ -26,19 +26,15 @@ export default function Journey({groups,current,pick,projectId}){
  }
  return <section className="journey">
    <div className="journey-head">
-     <strong>使用流程</strong>
+     <strong>功能架构</strong>
      {route&&<select aria-label="选择使用流程" value={route.title} onChange={e=>{
        const r=flows.find(x=>x.title===e.target.value);setActive(r.title);pick(lookup.get(r.steps[0].id));
      }}>{flows.map(r=><option key={r.title}>{r.title}</option>)}</select>}
-     <small>{!route?'暂未匹配使用场景，以下仅展示代码关系':route.title==='我的流程'?'本机维护的业务顺序':'按功能名称推断的建议顺序 · 待确认'}</small>
+     <small>{!route?'暂未匹配使用场景，以下仅展示代码关系':route.title==='智能体推断'?'DeepSeek Harness · 待核实':route.title==='我的流程'?'本机维护的业务顺序':'按功能名称推断的建议顺序 · 待确认'}</small>
+     {tools}
      <button onClick={()=>{warn('');edit(steps.map(s=>({...s})))}}>编排流程</button>
    </div>
-   {!!steps.length&&<div className="route">{steps.map((step,i)=><React.Fragment key={step.id}>
-     {i>0&&<span> → </span>}
-     <button className="step" aria-pressed={current.id===step.id} onClick={()=>pick(lookup.get(step.id))}>
-       <b>{String(i+1).padStart(2,'0')}　{step.action}</b><small>{lookup.get(step.id).name}</small>
-     </button>
-   </React.Fragment>)}</div>}
+   {children(steps)}
    {draft&&<section className="fn-detail editor">
     <h2>编排使用流程</h2><p>选择功能、修改动作名称、调整先后顺序。每个项目在此浏览器中保存一条自定义流程，清空保存可恢复建议。</p>
     {draft.map((s,i)=><div key={s.id}><b>{i+1}　{lookup.get(s.id).name}</b>

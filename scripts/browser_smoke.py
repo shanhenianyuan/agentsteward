@@ -45,6 +45,8 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
    p.wait_for_timeout(300)
    assert 'run' in p.locator('.logic-map').inner_text()
    assert 'sum' in p.locator('.logic-map').inner_text()
+   p.get_by_text("全局关系图",exact=True).click()
+   p.locator(".network-scroll button").first.click()
    p.locator('.open-entry').click()
    p.locator('.entry-rail button').nth(1).click()
    p.locator('.open-entry').click()
@@ -52,7 +54,7 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
    p.locator('.editor select').select_option(index=1)
    p.get_by_text('保存流程',exact=True).click()
    assert p.locator('.route .step').count()==1
-   p.locator('.fn-flow main button').first.click()
+   p.locator('button:has-text("下钻实现")').first.click()
    p.locator('.fn-detail button').first.click()
    p.get_by_text('目录图',exact=True).click()
    canvas = p.locator('.master .project-cytoscape-viewport')

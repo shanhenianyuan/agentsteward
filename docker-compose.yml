@@ -22,6 +22,8 @@ services:
       LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_AUTO_ANALYZE: ${LLM_AUTO_ANALYZE:-false}
+      DSH_ARCHITECTURE: ${DSH_ARCHITECTURE:-false}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
     volumes:
       - ./data:/app/.data
       - ./workspaces:/workspace

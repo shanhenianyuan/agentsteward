@@ -1,70 +1,102 @@
+import React,{useMemo,useState,useEffect} from 'react';
+import Network from './Network.jsx';
 import Journey from './Journey.jsx';
 import {journeys,operations} from './journeys.js';
-import React,{useMemo,useState} from 'react';
 import {domain,implementation,functionalMap} from './functions.js';
 
-export default function FunctionMap({projectId,architecture,registry,open,manage}){
- const groups=useMemo(()=>functionalMap(architecture,registry),[architecture,registry]);
-
- const [id,select]=useState('');
-
- const [files,show]=useState(false);
- const [proof,explain]=useState('');
- const start=useMemo(()=>{
-   try{
-     const saved=JSON.parse(localStorage.getItem('agentsteward.flow.'+projectId));
-     const first=saved?.find(s=>groups.some(n=>n.id===s.id));
-     if(first)return first.id;
-   }catch{}
-   return journeys(groups)[0]?.steps[0].id;
- },[groups,projectId]);
- const g=groups.find(n=>n.id===(id||start))||groups[0];
- function pick(n){select(n.id);show(false);explain('');}
- function column(list,left){
-   return <div className={'fn-side '+(left?'incoming':'outgoing')}>
-     <h3>{left?'依赖此功能':'此功能依赖'} · {list.length}</h3>
-     <div>{list.map(e=>{
-       const n=left?e.a:e.b;
-       const [kind,ev]=e.proof.entries().next().value;
-       return <article key={n.id}>
-         <button onClick={()=>pick(n)}><b>{n.name}</b><small>{n.state} · {n.symbols} 个符号</small></button>
-         <button className="wire" onClick={()=>explain([...e.proof].map(([k,v])=>k+' · '+v.size+'\n'+[...v].slice(0,20).join('\n')).join('\n'))}>{kind} {ev.size} →</button>
-       </article>
-     })}{!list.length&&<small>暂无明确关系</small>}</div>
-   </div>
- }
- if(!g)return <div className="fn-empty">尚未识别到功能 <button onClick={manage}>维护功能清单</button></div>;
- return <section className="fnmap">
-   <Journey groups={groups} current={g} pick={pick} projectId={projectId}/>
-   <div className="fn-picker"><select value={g.id} aria-label="定位任意功能" onChange={e=>pick(groups.find(n=>n.id===e.target.value))}>
-    {groups.map(n=><option key={n.id} value={n.id}>{domain(n)} / {n.name}</option>)}</select>
-    <span>当前功能的直接关系 · 点选相邻功能继续追踪</span>
-   </div>
-   <div className="fn-flow">
-    {column(g.incoming,true)}
-    <main>
-     <small>{domain(g)} / {g.managed?'已登记功能':g.source?'计划功能':'候选功能 · 源码推断'}</small>
-     <h2>{g.name}</h2><p>{g.desc||'尚未填写功能说明'}</p>
-     <strong>{g.state}</strong>
-     <small>{g.symbols?'已发现定义':'无符号证据'} · {g.acceptanceCriteria?.length?'已有验收标准':'未定义验收标准'} · {g.tests?'已登记测试':'验证待补充'}</small>
-     <div>实现符号 <b>{g.symbols}</b>　验收条件 <b>{g.acceptanceCriteria?.length||0}</b></div>
-     {g.tests>0&&<div>最近逐例通过 <b>{g.pass} / {g.tests}</b>　失败 <b>{g.fail}</b></div>}
-     {g.tests>0&&<progress value={g.pass} max={g.tests}/>}
-     <button disabled={!g.files.size} onClick={()=>show(true)}>下钻实现 · {g.files.size} 个文件 ↓</button>
-     <button onClick={manage}>维护业务定义与用例</button>
-    </main>
-    {column(g.outgoing,false)}
-   </div>
-   <Mapping key={g.id} group={g} architecture={architecture} open={open}/>
-   <footer>箭头从使用方指向提供方 · 点击连线查看依据 · 历史用例不代表当前版本验收</footer>
-   {(files||proof)&&<section className="fn-detail">
-    <button onClick={()=>{show(false);explain('')}}>← 返回功能关系</button>
-    <h2>{g.name} / {files?'实现入口':'关系依据'}</h2>
-    {proof?<pre>{proof}</pre>:<div>{[...g.files.values()].map(f=><button key={f.path} onClick={()=>open(f.path)}>{f.path}<small>{(f.symbols||[]).slice(0,4).map(s=>s.name).join(' · ')||'查看文件依赖'}</small></button>)}</div>}
-   </section>}
+export default function FunctionMap({projectId,architecture,registry,open,manage,api}){
+ const [agent,setAgent]=useState({}), [retry,reload]=useState(0);
+ const [local,toggle]=useState(false);
+ const [id,select]=useState(''),[proof,explain]=useState(null);
+ const [network,mode]=useState(false);
+ const [query,search]=useState('');
+ useEffect(()=>{
+   if(!architecture.fingerprint)return;
+   const controller=new AbortController();
+   setAgent({busy:true});
+   api('/projects/'+encodeURIComponent(projectId)+'/architecture-agent',{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({fingerprint:architecture.fingerprint})})
+    .then(data=>{if(!controller.signal.aborted)setAgent(data)})
+    .catch(e=>{if(!controller.signal.aborted)setAgent({error:e.message})});
+   return ()=>controller.abort();
+ },[projectId,architecture.fingerprint,retry]);
+ const groups=useMemo(()=>{
+   const base=registry?.features||[];
+   const owned=new Set(base.filter(f=>f.source!=='architecture-discovery'&&f.status!=='deprecated').flatMap(f=>[...(f.files||[]),...(f.symbols||[]).map(s=>s.filePath)]));
+   const inferred=local?[]:(agent.features||[]).map((f,order)=>({...f,order,files:f.files.filter(p=>!owned.has(p))})).filter(f=>f.files.length);
+   return functionalMap(architecture,{...registry,features:[...base,...inferred]});
+ },[architecture,registry,agent,local]);
+ const byId=new Map(groups.map(g=>[g.id,g]));
+ const tools=<>
+  <button aria-pressed={network} onClick={()=>mode(!network)}>{network?'返回业务流程':'全局关系图'}</button>
+  {!network&&<input value={query} placeholder="搜索功能、文件或函数" aria-label="搜索架构" onChange={e=>search(e.target.value)}/>}
+  {agent.error?<button title={agent.error} onClick={()=>reload(retry+1)}>分析失败 · 重试</button>:agent.enabled?<button onClick={()=>{toggle(!local);select('')}}>{local?'切到智能分析':'切到本地分析'}</button>:<small>{agent.busy?'DeepSeek Harness 分析中…':'本地分析 · DSH 未启用'}</small>}
+ </>;
+ if(!groups.length)return <div className="fn-empty">暂无可映射的功能 <button onClick={manage}>维护功能清单</button></div>;
+ return <section className="fnmap studio">
+  <Journey groups={groups} projectId={projectId} pick={g=>{select(g.id);search('')}} tools={tools}>
+   {steps=>{
+    const order=new Map(steps.map((s,i)=>[s.id,{...s,index:i}]));
+    const all=[...steps.map(s=>byId.get(s.id)),...groups.filter(g=>!order.has(g.id))].filter(Boolean);
+    const q=query.trim().toLowerCase();
+    const rows=q?all.filter(g=>[g.name,g.desc,order.get(g.id)?.action].some(v=>v?.toLowerCase().includes(q))||[...g.files.values()].some(f=>f.path.toLowerCase().includes(q)||f.symbols?.some(s=>s.name?.toLowerCase().includes(q)))):all;
+    const active=rows.find(g=>g.id===id)||rows[0];
+    function visit(target){
+      mode(false);search('');select(target.id);
+      requestAnimationFrame(()=>document.getElementById('feature-'+target.id)?.scrollIntoView({block:'nearest'}));
+    }
+    if(network)return <Network groups={groups} active={active} visit={visit} explain={explain}/>;
+    return <>
+     <div className="lane titles"><b>01　使用路径 ↓</b><b>02　功能职责与实现</b><b>03　代码依赖 → 点击查看依据</b></div>
+     <div className="route lanes">
+      {!rows.length&&<p>没有匹配的功能或符号</p>}
+      {rows.map(g=>{
+        const s=order.get(g.id),chosen=active===g;
+        const links=[...g.outgoing,...g.incoming];
+        return <React.Fragment key={g.id}>
+         {!s&&g===all[steps.length]&&!q&&<div className="aux">关联能力　·　未确定操作顺序</div>}
+         <article id={'feature-'+g.id} className={'lane '+(chosen?'chosen ':'')+(s&&!q&&s.index<steps.length-1?'linked':'')}>
+          <button className={s?'step':'support'} aria-pressed={chosen} onClick={()=>select(g.id)}>
+           <i>{s?String(s.index+1).padStart(2,'0'):'◇'}</i>{s?.action||g.name}
+          </button>
+          <button className="responsibility" onClick={()=>select(g.id)}>
+           <b>{g.name}</b><span>{g.files.size} 文件　{g.symbols} 符号</span>
+           <small>{g.desc||domain(g)}</small>
+           <em>{g.state}{g.tests?' · 最近通过 '+g.pass+'/'+g.tests:''}</em>
+          </button>
+          <div className="connections">
+           {links.slice(0,chosen?links.length:2).map(e=>{
+             const out=e.a===g,n=out?e.b:e.a;
+             const [kind,ev]=e.proof.entries().next().value;
+             return <div key={out+n.id}>
+              <button className="trace" onClick={()=>explain(e)}>{out?'→':'←'} {kind} ×{ev.size}</button>
+              <button onClick={()=>visit(n)}>{n.name} ↗</button>
+             </div>
+           })}
+           {!links.length&&<small>暂无跨功能静态关系</small>}
+           {!chosen&&links.length>2&&<button onClick={()=>select(g.id)}>展开其余 {links.length-2} 条</button>}
+          </div>
+         </article>
+         {chosen&&<section className={'branch '+(s&&!q&&s.index<steps.length-1?'continues':'')}>
+          <div className="branch-head"><b>↳　{g.name}</b>　{g.managed?'业务登记':g.source==='dsh'?'智能体推断':'本地映射'}
+           <button onClick={manage}>验收与用例 · {g.tests}</button>
+           <button disabled={!g.files.size} onClick={()=>explain({group:g})}>下钻实现 · {g.files.size} 个文件</button>
+          </div>
+          <Mapping key={g.id} group={g} architecture={architecture} open={open}/>
+         </section>}
+        </React.Fragment>
+      })}
+     </div>
+    </>
+   }}
+  </Journey>
+  {proof&&<section className="fn-detail">
+   <button onClick={()=>explain(null)}>← 返回功能架构</button>
+   {proof.group?<><h2>{proof.group.name}　→　选择实现分支</h2>
+    <div>{[...proof.group.files.values()].map(f=><button key={f.path} onClick={()=>{explain(null);open(f.path)}}>{f.path}<small>{(f.symbols||[]).slice(0,4).map(s=>s.name).join(' · ')||'查看文件依赖'}</small></button>)}</div></>:
+    <><h2>{proof.a.name} → {proof.b.name}</h2>{[...proof.proof].map(([k,v])=><pre key={k}>{k} · {v.size}{'\n'}{[...v].join('\n')}</pre>)}</>}
+  </section>}
  </section>
 }
-
 function Mapping({group,architecture,open}){
  const entries=useMemo(()=>operations(group,implementation(architecture,group)),[group,architecture]);
  const [entry,choose]=useState('');
