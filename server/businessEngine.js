@@ -29,6 +29,9 @@ export function synthesize(features,sites,signals=new Map()){
      queue.push({s:next,depth:depth+1,parent:index});
     }
    }
+   e.cautions=e.trace.filter(s=>s.depth===1).flatMap(s=>s.signals
+    .filter(m=>['空函数体','仅抛出异常'].includes(m.kind))
+    .map(m=>({...m,file:s.target.file,name:s.target.name})));
    e.limited=e.trace.length===64||queue.length>=256;
   }
   f.implementationCount=blocks.size;

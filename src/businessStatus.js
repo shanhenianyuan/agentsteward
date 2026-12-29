@@ -3,13 +3,20 @@ export function statusOf(members){
  const fail=sum(g=>g.fail),partial=sum(g=>g.reviewStats?.partial),seen=sum(g=>g.reviewStats?.implemented);
  if(fail)return ['bad',fail+' 项历史测试失败'];
  if(partial)return ['warn',partial+' 项实现缺口 · 已见 '+seen+' 条路径'];
+ const unknown=sum(g=>g.reviewStats?.uncertain);
+ if(unknown)return ['warn','待核验 '+unknown+' 项 · 已见 '+seen+' 条路径'];
  if(members.every(g=>g.tests&&g.pass===g.tests))return ['ok','登记测试历史通过'];
- if(seen)return ['ok','已见 '+seen+' 条实现路径 · 待验收'];
+ if(seen)return ['info','已见 '+seen+' 条实现路径 · 待验收'];
  if(members.every(g=>g.source==='ui')){
+  const warnings=sum(g=>g.endpoints.filter(e=>e.cautions?.length).length);
+  if(warnings)return ['warn',warnings+' 条路径含空函数或仅抛错'];
   const count=sum(g=>g.endpoints.length);
   const traced=sum(g=>g.endpoints.filter(e=>e.trace?.length).length);
+  const reviewed=sum(g=>g.endpoints.filter(e=>e.reading).length);
+  const pending=sum(g=>g.endpoints.filter(e=>e.reading&&(!e.reading.linked||e.reading.issues.length||e.reading.limited)).length);
+  if(reviewed)return [pending?'warn':'info',traced+' 条追踪 · '+reviewed+'/'+count+' 解读 · 待验收'];
   if(traced)return ['info',traced+'/'+count+' 请求已追踪 · 待验收'];
-  return count?['ok','已定位 '+count+' 处接口实现 · 未验收']:['warn','仅见界面 · 未匹配请求'];
+  return count?['info','已定位 '+count+' 处接口实现 · 未验收']:['warn','仅见界面 · 未匹配请求'];
  }
  if(members.every(g=>g.unclassified))return ['info','结构视图 · 业务未识别'];
  return ['info',sum(g=>g.symbols)?'已定位定义 · 待复核':'仅有文件映射'];
@@ -54,14 +61,18 @@ export function entryGraph(g){
   const parent=action(e);
   const direct=(e.trace||[]).filter(s=>s.depth===1);
   const first=direct.sort((a,b)=>uses.get(a.target.id)-uses.get(b.target.id))[0]?.target;
-  const id=add(e.key,first?.name||e.handler.file+' · L'+e.handler.line,'服务端处理',e);
+  const id=add(e.key,e.reading?.purpose||first?.name||e.handler.file+' · L'+e.handler.line,e.reading?'服务端处理 · Agent 推断':'服务端处理',e);
+  if(e.cautions?.length){
+   nodes[id].detail.kind='需核查 · '+e.cautions[0].kind;
+   nodes[id].detail.desc=e.cautions[0].name+' L'+e.cautions[0].line;
+  }
   ids.push(id);
   link(parent,id,'接口匹配',e.requestFile||file,e.line,e.handler.file,e.handler.line);
  }
  for(const t of g.transitions||[]){
   if(!ids[t.from]||!ids[t.to])continue;
-  nodes[ids[t.from]].detail.kind='服务端处理 · 写入 '+t.value;
-  nodes[ids[t.to]].detail.kind='服务端处理 · 判断 '+t.value;
+  if(!g.endpoints[t.from].cautions?.length)nodes[ids[t.from]].detail.kind='服务端处理 · 写入 '+t.value;
+  if(!g.endpoints[t.to].cautions?.length)nodes[ids[t.to]].detail.kind='服务端处理 · 判断 '+t.value;
   const text=t.field+' = '+t.value+' · '+t.file+' L'+t.write+' 初始化 / L'+t.read+' 判断 · 同值线索，需核对对象与执行顺序';
   pairs.push({a:ids[t.from],b:ids[t.to],edges:[{a:{name:g.endpoints[t.from].key},b:{name:g.endpoints[t.to].key},proof:new Map([['同值线索',new Set([text])]]),locations:new Map([[text,{source:t.file,line:t.write,target:t.file,handlerLine:t.read}]])}]});
  }
@@ -82,6 +93,10 @@ export function callView(g,e,index=-1){
   }});
  }
  card(root,name,'root');
+ if(index<0&&e.reading){
+  nodes[0].detail.kind='Agent 解读 · 待核验';
+  nodes[0].detail.desc=e.reading.purpose;
+ }
  e.trace.forEach((s,i)=>{
   if(s.parent!==index)return;
   const t=s.target,key=String(i);

@@ -1,3 +1,4 @@
+import {enrich} from './cooperate.js';
 import {IconTool,CanvasPopover} from './CanvasControls.jsx';
 import {Boxes,Layers,Workflow,Code2,ShieldCheck,Network as NetworkIcon,Info,Upload,Trash2,Search,ArrowUpLeft,Focus,RefreshCw,AlertTriangle} from 'lucide-react';
 import React,{useMemo,useState,useEffect} from 'react';
@@ -9,11 +10,13 @@ import {implementation,functionalMap} from './functions.js';
 
 import {external,area,impact,technicalGraph} from './facts.js';
 import Assessment,{Semantics} from './Assessment.jsx';
+const EMPTY_AGENT={};
 const Atlas=React.lazy(()=>import('./Atlas.jsx'));
 export default function FunctionMap({changes=[],projectId,architecture,registry,open,manage,api}){
  const [tech,setTech]=useState(false),[techScope,setTechScope]=useState(''),[techFilter,filterTech]=useState(false);
  const [level,go]=useState(1),[scope,scopeTo]=useState(''),[imports,load]=useState([]),[message,note]=useState('');
- const [agent,setAgent]=useState({}), [retry,reload]=useState(0);
+ const [reply,setAgent]=useState({}), [retry,reload]=useState(0);
+ const agent=reply.snapshot===architecture.fingerprint&&reply.project===projectId?reply:EMPTY_AGENT;
  const [local,toggle]=useState(false);
  const [id,select]=useState(''),[proof,explain]=useState(null);
  const [network,mode]=useState(false);
@@ -21,11 +24,11 @@ export default function FunctionMap({changes=[],projectId,architecture,registry,
  useEffect(()=>{
    if(!architecture.fingerprint||imports.length)return;
    const controller=new AbortController();
-   setAgent({busy:true});
+   setAgent({busy:true,snapshot:architecture.fingerprint,project:projectId});
    let timer;
    const poll=()=>api('/projects/'+encodeURIComponent(projectId)+'/architecture-agent',{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({fingerprint:architecture.fingerprint})})
-    .then(data=>{if(!controller.signal.aborted){if(data.features){explain(null)}setAgent(data);if(data.busy)timer=setTimeout(poll,1500)}})
-    .catch(e=>{if(!controller.signal.aborted)setAgent({error:e.message})});
+    .then(data=>{if(!controller.signal.aborted){if(data.features){explain(null)}setAgent({...data,snapshot:architecture.fingerprint,project:projectId});if(data.busy)timer=setTimeout(poll,1500)}})
+    .catch(e=>{if(!controller.signal.aborted)setAgent({error:e.message,snapshot:architecture.fingerprint,project:projectId})});
    poll();return ()=>{clearTimeout(timer);controller.abort()};
  },[projectId,architecture.fingerprint,retry,imports]);
  const groups=useMemo(()=>{
@@ -35,9 +38,9 @@ export default function FunctionMap({changes=[],projectId,architecture,registry,
      const paths=f.files.filter(p=>!used.has(p));
      if(paths.length){base.push({...f,files:paths});paths.forEach(p=>used.add(p));}
    }
-   const owned=new Set(base.filter(f=>f.source!=='architecture-discovery'&&f.status!=='deprecated').flatMap(f=>[...(f.files||[]),...(f.symbols||[]).map(s=>s.filePath)]));
-   const inferred=local||imports.length?[]:(agent.features||[]).map(f=>({...f,review:f.files.some(p=>owned.has(p))?undefined:f.review,blocks:f.blocks.filter(b=>!owned.has(b.file)),files:f.files.filter(p=>!owned.has(p))})).filter(f=>f.files.length);
-   return functionalMap({...architecture,externalEdges:imports.flatMap(x=>x.edges)},{...registry,features:[...base,...inferred,...(!inferred.length&&!imports.length&&!owned.size?(architecture.uiFeatures||[]):[])]});
+   const inferred=local||imports.length?[]:agent.features||[];
+   const native=imports.length?[]:enrich(architecture.uiFeatures||[],local?[]:agent.paths);
+   return functionalMap({...architecture,externalEdges:imports.flatMap(x=>x.edges)},{...registry,features:[...base,...inferred,...native]});
  },[architecture,registry,agent,local,imports]);
  const mapped=groups.filter(g=>!g.unclassified&&g.files.size);
  const business=useMemo(()=>mapped.length?mapped:groups,[groups]);
@@ -58,8 +61,9 @@ export default function FunctionMap({changes=[],projectId,architecture,registry,
   <div className="levelbar">{['系统架构','子系统','业务流程','代码实现','变更治理'].map((t,i)=><IconTool key={t} icon={[Boxes,Layers,Workflow,Code2,ShieldCheck][i]} label={'L'+(i+1)+' · '+t} aria-pressed={!tech&&level===i+1} onClick={()=>{setTech(false);go(i+1);mode(false);explain(null);search('')}}/>)}
    <IconTool icon={NetworkIcon} label={tech?'返回功能架构':'技术架构'} aria-pressed={tech} onClick={()=>{setTech(!tech);setTechScope('');explain(null)}}/>
    <CanvasPopover icon={agent.error?AlertTriangle:agent.busy?RefreshCw:Info} label={agent.busy?'智能体分析中 · 查看进度':'架构分析状态'} active={!!(agent.busy||agent.error||message)} busy={!!agent.busy}><p>{message||scope||'当前项目'}</p>
-   {!imports.length&&(agent.error?<button title={agent.error} onClick={()=>reload(retry+1)}>分析失败 · 重试</button>:<small>{agent.busy?(agent.phase||'连接智能体')+' '+(agent.phase==='独立复核实现程度'?(agent.reviewDone||0)+' / '+(agent.reviewTotal||'…'):(agent.done||0)+' / '+(agent.batches||'…')):agent.enabled&&!local?'' +agent.provider+' · 已映射 '+agent.mapped+'/'+agent.total+' 块 · 独立复核 '+(agent.features||[]).filter(f=>f.review).length+'/'+(agent.features||[]).length+' 功能 · 跳过 '+agent.skipped+' 项 · 复核异常 '+(agent.reviewFailed||0):'本地分析 · 按源码追踪入口与实现'}</small>)}
-   {agent.enabled&&!imports.length&&<button onClick={()=>{toggle(!local);select('')}}>{local?'切到智能分析':'切到本地分析'}</button>}</CanvasPopover>
+   {!imports.length&&(agent.error?<button title={agent.error} onClick={()=>reload(retry+1)}>分析失败 · 重试</button>:<small>{agent.busy?(agent.phase||'连接智能体')+' '+(agent.phase==='核对业务调用路径'?(agent.pathDone||0)+' / '+agent.pathTotal:agent.phase==='独立复核实现程度'?(agent.reviewDone||0)+' / '+(agent.reviewTotal||'…'):(agent.done||0)+' / '+(agent.batches||'…')):agent.enabled&&!local?'' +agent.provider+' · 已映射 '+agent.mapped+'/'+agent.total+' 块 · 独立复核 '+(agent.features||[]).filter(f=>f.review).length+'/'+(agent.features||[]).length+' 功能 · 跳过 '+agent.skipped+' 项 · 复核异常 '+(agent.reviewFailed||0):'本地分析 · 按源码追踪入口与实现'}</small>)}
+   {agent.enabled&&!local&&agent.pathTotal>0&&<small>入口引文已核对 {agent.paths?.length||0}/{agent.pathTotal} · 失败批次 {agent.pathFailed||0} · 语义待验证</small>}
+   {agent.enabled&&!imports.length&&<button onClick={()=>{toggle(!local);select('')}}>{local?'切到协同分析':'切到本地分析'}</button>}</CanvasPopover>
    <label className="canvas-icon" title="导入图谱"><Upload size={18}/><input aria-label="导入图谱" className="canvas-file-input" type="file" accept=".json" onChange={async e=>{
      const file=e.target.files[0];e.target.value='';if(!file)return;
      try{
@@ -208,6 +212,10 @@ function Entry({g,open}){
  <p>{g.desc}</p><button onClick={()=>open(b.file,g.entry)}>界面入口 · {b.file} L{g.entry}</button>
  <button onClick={()=>open(b.file,b.line)}>组件定义 · {b.file} L{b.line}</button>
  {g.endpoints.map((e,i)=><details key={'path'+i}><summary>{e.action?.text||e.key} · {e.trace?.length||0} 个调用目标{e.limited?'（截断）':''}</summary>
+ {e.reading&&<section><p>Agent 解读 · {e.reading.purpose}</p>
+ {(!e.reading.linked||e.reading.limited)&&<p>实现证据有限，需核验</p>}
+ {e.reading.issues.map((x,j)=><p key={j}>待核验 · {x}</p>)}
+ {e.reading.evidence.map((x,j)=><button key={j} onClick={()=>open(x.file,x.line)}>{x.file} L{x.line} · {x.quote}</button>)}</section>}
  {e.action&&<button onClick={()=>open(b.file,e.action.line)}>界面动作 · L{e.action.line}</button>}
  <button onClick={()=>open(e.requestFile||b.file,e.line)}>请求 · {e.requestFile||b.file} L{e.line}</button>
  {e.trace?.filter(s=>s.depth===1).map(s=><div key={s.target.id}><button onClick={()=>open(s.target.file,s.target.line)}>{s.target.name}</button>{s.signals?.map((m,j)=><button key={j} onClick={()=>open(s.target.file,m.line)}>{m.kind} L{m.line}</button>)}</div>)}

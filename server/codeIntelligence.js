@@ -256,6 +256,12 @@ export async function buildTypeScriptCallGraph(root, filePaths = [], report) {
           descriptor.id = `${descriptor.filePath}#${descriptor.qualifiedName}`;
           nodes.set(descriptor.id, descriptor);
           currentOwner = descriptor;
+          const body=node.body||node.initializer?.body;
+          if(body&&ts.isBlock(body)){
+            const statements=body.statements.filter(x=>!ts.isEmptyStatement(x));
+            const kind=!statements.length?'空函数体':statements.length===1&&ts.isThrowStatement(statements[0])?'仅抛出异常':null;
+            if(kind)signals.set(descriptor.id,[{kind,line:lineOf(sourceFile,body)}]);
+          }
         }
         if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) addModuleEdge(sourceFile, node.moduleSpecifier.text, lineOf(sourceFile, node));
         if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) addModuleEdge(sourceFile, node.moduleSpecifier.text, lineOf(sourceFile, node));

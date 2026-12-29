@@ -1,3 +1,6 @@
+# 4.8.0
+Node 24; production build, static checks and 241 automated tests pass. Chromium uploaded the 4.7.0 `src` and `server`, exercising the function graph, interface and function drill-down, technical graph and narrow-viewport canvas. `semantic_smoke` uses fixed frontend responses; `cooperation_smoke` verifies the real backend, citation validation and cooperation-graph drill-down against fixed local HTTP model responses. Real DeepSeek model integration and production-load acceptance were not performed.
+
 # 4.7.0
 Node 24; production build, static checks and 237 automated tests pass. Chromium uploaded the 4.6.0 `src` and `server`, exercising task-plan dual branches, interface and function drill-down, back navigation, the technical graph and narrow-viewport canvas. Real model integration and production-load acceptance were not performed.
 

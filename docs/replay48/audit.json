@@ -1,0 +1,974 @@
+{
+  "mode": "local / no model",
+  "files": 43,
+  "entries": 13,
+  "requests": 29,
+  "packets": 29,
+  "partial": 15,
+  "unmatched": [
+    "质量与风险",
+    "智能体接入"
+  ],
+  "rows": [
+    {
+      "entry": "模型与策略",
+      "action": "保存配置",
+      "request": "PUT /api/settings/llm",
+      "partialSample": false,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 605,
+          "end": 619
+        },
+        {
+          "file": "server/index.js",
+          "name": "persistLlmConfig",
+          "start": 94,
+          "end": 99,
+          "uses": 1
+        },
+        {
+          "file": "server/index.js",
+          "name": "safeModelBaseUrl",
+          "start": 101,
+          "end": 108,
+          "uses": 2
+        },
+        {
+          "file": "server/index.js",
+          "name": "safeError",
+          "start": 416,
+          "end": 418,
+          "uses": 29
+        }
+      ]
+    },
+    {
+      "entry": "模型与策略",
+      "action": "测试连接",
+      "request": "POST /api/settings/llm/test",
+      "partialSample": false,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 620,
+          "end": 640
+        },
+        {
+          "file": "server/index.js",
+          "name": "redactSecrets",
+          "start": 109,
+          "end": 114,
+          "uses": 1
+        },
+        {
+          "file": "server/index.js",
+          "name": "safeModelBaseUrl",
+          "start": 101,
+          "end": 108,
+          "uses": 2
+        },
+        {
+          "file": "server/index.js",
+          "name": "safeError",
+          "start": 416,
+          "end": 418,
+          "uses": 29
+        }
+      ]
+    },
+    {
+      "entry": "实时监控",
+      "action": "重新解析",
+      "request": "POST /api/projects/{}/rescan",
+      "partialSample": false,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 594,
+          "end": 597
+        },
+        {
+          "file": "server/projectManager.js",
+          "name": "ProjectManager.rescan",
+          "start": 1521,
+          "end": 1536,
+          "uses": 1
+        },
+        {
+          "file": "server/index.js",
+          "name": "safeError",
+          "start": 416,
+          "end": 418,
+          "uses": 29
+        }
+      ]
+    },
+    {
+      "entry": "实时监控",
+      "request": "POST /api/analysis/inspect",
+      "partialSample": true,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 641,
+          "end": 652
+        },
+        {
+          "file": "server/index.js",
+          "name": "runLlmAnalysis",
+          "start": 116,
+          "end": 154,
+          "uses": 1
+        },
+        {
+          "file": "server/index.js",
+          "name": "broadcast",
+          "start": 57,
+          "end": 65,
+          "uses": 6
+        },
+        {
+          "file": "server/projectManager.js",
+          "name": "ProjectManager.getProject",
+          "start": 523,
+          "end": 527,
+          "uses": 20
+        }
+      ]
+    },
+    {
+      "entry": "任务计划",
+      "action": "接收任务并生成开发计划",
+      "request": "POST /api/tasks/intake",
+      "partialSample": true,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 1071,
+          "end": 1074
+        },
+        {
+          "file": "server/taskPlanner.js",
+          "name": "TaskPlanner.intake",
+          "start": 324,
+          "end": 373,
+          "uses": 1
+        },
+        {
+          "file": "server/index.js",
+          "name": "safeError",
+          "start": 416,
+          "end": 418,
+          "uses": 29
+        }
+      ]
+    },
+    {
+      "entry": "任务计划",
+      "action": "审批计划并创建隔离开发任务",
+      "request": "POST /api/tasks/{}/approve-plan",
+      "partialSample": false,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 1082,
+          "end": 1085
+        },
+        {
+          "file": "server/taskPlanner.js",
+          "name": "TaskPlanner.approvePlan",
+          "start": 422,
+          "end": 476,
+          "uses": 1
+        },
+        {
+          "file": "server/index.js",
+          "name": "safeError",
+          "start": 416,
+          "end": 418,
+          "uses": 29
+        }
+      ]
+    },
+    {
+      "entry": "功能清单",
+      "action": "保存功能档案",
+      "request": "PUT /api/features/{}",
+      "partialSample": false,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 797,
+          "end": 800
+        },
+        {
+          "file": "server/featureRegistry.js",
+          "name": "FeatureRegistry.upsertFeature",
+          "start": 247,
+          "end": 283,
+          "uses": 2
+        },
+        {
+          "file": "server/index.js",
+          "name": "safeError",
+          "start": 416,
+          "end": 418,
+          "uses": 29
+        }
+      ]
+    },
+    {
+      "entry": "功能清单",
+      "action": "保存功能档案",
+      "request": "POST /api/features",
+      "partialSample": false,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 793,
+          "end": 796
+        },
+        {
+          "file": "server/featureRegistry.js",
+          "name": "FeatureRegistry.upsertFeature",
+          "start": 247,
+          "end": 283,
+          "uses": 2
+        },
+        {
+          "file": "server/index.js",
+          "name": "safeError",
+          "start": 416,
+          "end": 418,
+          "uses": 29
+        }
+      ]
+    },
+    {
+      "entry": "功能清单",
+      "action": "保存测试用例",
+      "request": "POST /api/test-cases",
+      "partialSample": false,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 1040,
+          "end": 1043
+        },
+        {
+          "file": "server/featureRegistry.js",
+          "name": "FeatureRegistry.upsertTestCase",
+          "start": 285,
+          "end": 320,
+          "uses": 1
+        },
+        {
+          "file": "server/index.js",
+          "name": "safeError",
+          "start": 416,
+          "end": 418,
+          "uses": 29
+        }
+      ]
+    },
+    {
+      "entry": "功能清单",
+      "action": "执行全量功能评测",
+      "request": "POST /api/test-cases/run",
+      "partialSample": true,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 1044,
+          "end": 1062
+        },
+        {
+          "file": "server/safetyManager.js",
+          "name": "SafetyManager.runFeatureRegression",
+          "start": 821,
+          "end": 872,
+          "uses": 1
+        },
+        {
+          "file": "server/featureRegistry.js",
+          "name": "FeatureRegistry.recordTestRun",
+          "start": 322,
+          "end": 348,
+          "uses": 1
+        },
+        {
+          "file": "server/featureRegistry.js",
+          "name": "FeatureRegistry.snapshot",
+          "start": 221,
+          "end": 245,
+          "uses": 4
+        }
+      ]
+    },
+    {
+      "entry": "影响图谱",
+      "action": "分析影响范围",
+      "request": "POST /api/impact/analyze",
+      "partialSample": true,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 712,
+          "end": 728
+        },
+        {
+          "file": "server/impactAnalysis.js",
+          "name": "analyzeCodeImpact",
+          "start": 25,
+          "end": 104,
+          "uses": 1
+        },
+        {
+          "file": "server/featureRegistry.js",
+          "name": "FeatureRegistry.getRuntimeEvidence",
+          "start": 850,
+          "end": 853,
+          "uses": 2
+        },
+        {
+          "file": "server/projectManager.js",
+          "name": "ProjectManager.dashboard",
+          "start": 1137,
+          "end": 1210,
+          "uses": 4
+        }
+      ]
+    },
+    {
+      "entry": "运行时证据",
+      "request": "GET /api/runtime/evidence",
+      "partialSample": true,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 774,
+          "end": 783
+        },
+        {
+          "file": "server/featureRegistry.js",
+          "name": "FeatureRegistry.getRuntimeEvidence",
+          "start": 850,
+          "end": 853,
+          "uses": 2
+        },
+        {
+          "file": "server/projectManager.js",
+          "name": "ProjectManager.dashboard",
+          "start": 1137,
+          "end": 1210,
+          "uses": 4
+        },
+        {
+          "file": "server/featureRegistry.js",
+          "name": "FeatureRegistry.ensure",
+          "start": 161,
+          "end": 212,
+          "uses": 4
+        }
+      ]
+    },
+    {
+      "entry": "功能差分回归",
+      "request": "GET /api/features",
+      "partialSample": true,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 785,
+          "end": 792
+        },
+        {
+          "file": "server/projectManager.js",
+          "name": "ProjectManager.dashboard",
+          "start": 1137,
+          "end": 1210,
+          "uses": 4
+        },
+        {
+          "file": "server/featureRegistry.js",
+          "name": "FeatureRegistry.ensure",
+          "start": 161,
+          "end": 212,
+          "uses": 4
+        },
+        {
+          "file": "server/projectManager.js",
+          "name": "ProjectManager.getProject",
+          "start": 523,
+          "end": 527,
+          "uses": 20
+        }
+      ]
+    },
+    {
+      "entry": "功能差分回归",
+      "request": "GET /api/runtime/differentials",
+      "partialSample": false,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 730,
+          "end": 735
+        },
+        {
+          "file": "server/featureRegistry.js",
+          "name": "FeatureRegistry.runtimeDifferentialSnapshot",
+          "start": 845,
+          "end": 848,
+          "uses": 2
+        },
+        {
+          "file": "server/projectManager.js",
+          "name": "ProjectManager.getProject",
+          "start": 523,
+          "end": 527,
+          "uses": 20
+        },
+        {
+          "file": "server/index.js",
+          "name": "safeError",
+          "start": 416,
+          "end": 418,
+          "uses": 29
+        }
+      ]
+    },
+    {
+      "entry": "功能差分回归",
+      "action": "捕获基线",
+      "request": "POST /api/runtime/baselines/capture",
+      "partialSample": true,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 736,
+          "end": 751
+        },
+        {
+          "file": "server/featureRegistry.js",
+          "name": "FeatureRegistry.captureRuntimeBaseline",
+          "start": 517,
+          "end": 581,
+          "uses": 1
+        },
+        {
+          "file": "server/projectManager.js",
+          "name": "ProjectManager.dashboard",
+          "start": 1137,
+          "end": 1210,
+          "uses": 4
+        },
+        {
+          "file": "server/featureRegistry.js",
+          "name": "FeatureRegistry.ensure",
+          "start": 161,
+          "end": 212,
+          "uses": 4
+        }
+      ]
+    },
+    {
+      "entry": "功能差分回归",
+      "request": "POST /api/runtime/baselines/{}/compare",
+      "partialSample": true,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 752,
+          "end": 772
+        },
+        {
+          "file": "server/featureRegistry.js",
+          "name": "FeatureRegistry.compareRuntimeBaseline",
+          "start": 609,
+          "end": 629,
+          "uses": 1
+        },
+        {
+          "file": "server/featureRegistry.js",
+          "name": "FeatureRegistry.persistRuntimeComparison",
+          "start": 835,
+          "end": 843,
+          "uses": 1
+        },
+        {
+          "file": "server/taskPlanner.js",
+          "name": "TaskPlanner.list",
+          "start": 149,
+          "end": 149,
+          "uses": 1
+        }
+      ]
+    },
+    {
+      "entry": "智能回归治理",
+      "request": "GET /api/engineering/intelligence",
+      "partialSample": false,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 888,
+          "end": 891
+        },
+        {
+          "file": "server/engineeringIntelligence.js",
+          "name": "EngineeringIntelligence.snapshot",
+          "start": 210,
+          "end": 213,
+          "uses": 1
+        },
+        {
+          "file": "server/projectManager.js",
+          "name": "ProjectManager.getProject",
+          "start": 523,
+          "end": 527,
+          "uses": 20
+        },
+        {
+          "file": "server/index.js",
+          "name": "safeError",
+          "start": 416,
+          "end": 418,
+          "uses": 29
+        }
+      ]
+    },
+    {
+      "entry": "智能回归治理",
+      "request": "GET /api/runtime/differentials",
+      "partialSample": false,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 730,
+          "end": 735
+        },
+        {
+          "file": "server/featureRegistry.js",
+          "name": "FeatureRegistry.runtimeDifferentialSnapshot",
+          "start": 845,
+          "end": 848,
+          "uses": 2
+        },
+        {
+          "file": "server/projectManager.js",
+          "name": "ProjectManager.getProject",
+          "start": 523,
+          "end": 527,
+          "uses": 20
+        },
+        {
+          "file": "server/index.js",
+          "name": "safeError",
+          "start": 416,
+          "end": 418,
+          "uses": 29
+        }
+      ]
+    },
+    {
+      "entry": "功能完整性证明",
+      "request": "GET /api/assurance",
+      "partialSample": true,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 802,
+          "end": 805
+        },
+        {
+          "file": "server/featureAssurance.js",
+          "name": "FeatureAssurance.snapshot",
+          "start": 256,
+          "end": 277,
+          "uses": 1
+        },
+        {
+          "file": "server/featureAssurance.js",
+          "name": "FeatureAssurance.verifyLedger",
+          "start": 528,
+          "end": 559,
+          "uses": 2
+        },
+        {
+          "file": "server/projectManager.js",
+          "name": "ProjectManager.getProject",
+          "start": 523,
+          "end": 527,
+          "uses": 20
+        }
+      ]
+    },
+    {
+      "entry": "功能完整性证明",
+      "action": "保存并递增契约版本",
+      "request": "PUT /api/assurance/contracts/{}",
+      "partialSample": true,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 806,
+          "end": 815
+        },
+        {
+          "file": "server/featureAssurance.js",
+          "name": "FeatureAssurance.upsertContract",
+          "start": 279,
+          "end": 329,
+          "uses": 1
+        },
+        {
+          "file": "server/featureRegistry.js",
+          "name": "FeatureRegistry.snapshot",
+          "start": 221,
+          "end": 245,
+          "uses": 4
+        },
+        {
+          "file": "server/index.js",
+          "name": "broadcast",
+          "start": 57,
+          "end": 65,
+          "uses": 6
+        }
+      ]
+    },
+    {
+      "entry": "功能完整性证明",
+      "request": "POST /api/assurance/contracts/{}/attest",
+      "partialSample": true,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 816,
+          "end": 824
+        },
+        {
+          "file": "server/featureAssurance.js",
+          "name": "FeatureAssurance.attestCriterion",
+          "start": 331,
+          "end": 362,
+          "uses": 1
+        },
+        {
+          "file": "server/featureRegistry.js",
+          "name": "FeatureRegistry.snapshot",
+          "start": 221,
+          "end": 245,
+          "uses": 4
+        },
+        {
+          "file": "server/index.js",
+          "name": "broadcast",
+          "start": 57,
+          "end": 65,
+          "uses": 6
+        }
+      ]
+    },
+    {
+      "entry": "功能完整性证明",
+      "action": "校验审计账本",
+      "request": "POST /api/assurance/ledger/verify",
+      "partialSample": false,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 829,
+          "end": 836
+        },
+        {
+          "file": "server/featureAssurance.js",
+          "name": "FeatureAssurance.verifyLedger",
+          "start": 528,
+          "end": 559,
+          "uses": 2
+        },
+        {
+          "file": "server/projectManager.js",
+          "name": "ProjectManager.getProject",
+          "start": 523,
+          "end": 527,
+          "uses": 20
+        },
+        {
+          "file": "server/index.js",
+          "name": "safeError",
+          "start": 416,
+          "end": 418,
+          "uses": 29
+        }
+      ]
+    },
+    {
+      "entry": "功能完整性证明",
+      "request": "GET /api/assurance/proofs/{}",
+      "partialSample": true,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 825,
+          "end": 828
+        },
+        {
+          "file": "server/featureAssurance.js",
+          "name": "FeatureAssurance.getProof",
+          "start": 561,
+          "end": 594,
+          "uses": 1
+        },
+        {
+          "file": "server/featureRegistry.js",
+          "name": "FeatureRegistry.snapshot",
+          "start": 221,
+          "end": 245,
+          "uses": 4
+        },
+        {
+          "file": "server/projectManager.js",
+          "name": "ProjectManager.getProject",
+          "start": 523,
+          "end": 527,
+          "uses": 20
+        }
+      ]
+    },
+    {
+      "entry": "持续健康治理",
+      "request": "GET /api/health-governance",
+      "partialSample": false,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 838,
+          "end": 843
+        },
+        {
+          "file": "server/healthGovernance.js",
+          "name": "HealthGovernance.snapshot",
+          "start": 665,
+          "end": 676,
+          "uses": 3
+        },
+        {
+          "file": "server/projectManager.js",
+          "name": "ProjectManager.getProject",
+          "start": 523,
+          "end": 527,
+          "uses": 20
+        },
+        {
+          "file": "server/index.js",
+          "name": "safeError",
+          "start": 416,
+          "end": 418,
+          "uses": 29
+        }
+      ]
+    },
+    {
+      "entry": "持续健康治理",
+      "action": "开始第一次健康扫描",
+      "request": "POST /api/health-governance/scan",
+      "partialSample": false,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 844,
+          "end": 850
+        },
+        {
+          "file": "server/index.js",
+          "name": "runProjectHealthScan",
+          "start": 322,
+          "end": 343,
+          "uses": 1
+        },
+        {
+          "file": "server/projectManager.js",
+          "name": "ProjectManager.getProject",
+          "start": 523,
+          "end": 527,
+          "uses": 20
+        },
+        {
+          "file": "server/index.js",
+          "name": "safeError",
+          "start": 416,
+          "end": 418,
+          "uses": 29
+        }
+      ]
+    },
+    {
+      "entry": "持续健康治理",
+      "request": "POST /api/health-governance/ledger/verify",
+      "partialSample": false,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 851,
+          "end": 857
+        },
+        {
+          "file": "server/healthGovernance.js",
+          "name": "HealthGovernance.verify",
+          "start": 503,
+          "end": 521,
+          "uses": 1
+        },
+        {
+          "file": "server/projectManager.js",
+          "name": "ProjectManager.getProject",
+          "start": 523,
+          "end": 527,
+          "uses": 20
+        },
+        {
+          "file": "server/index.js",
+          "name": "safeError",
+          "start": 416,
+          "end": 418,
+          "uses": 29
+        }
+      ]
+    },
+    {
+      "entry": "持续健康治理",
+      "action": "保存治理策略",
+      "request": "PUT /api/health-governance/policy",
+      "partialSample": true,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 866,
+          "end": 873
+        },
+        {
+          "file": "server/healthGovernance.js",
+          "name": "HealthGovernance.updatePolicy",
+          "start": 652,
+          "end": 663,
+          "uses": 1
+        },
+        {
+          "file": "server/healthGovernance.js",
+          "name": "HealthGovernance.snapshot",
+          "start": 665,
+          "end": 676,
+          "uses": 3
+        },
+        {
+          "file": "server/projectManager.js",
+          "name": "ProjectManager.getProject",
+          "start": 523,
+          "end": 527,
+          "uses": 20
+        }
+      ]
+    },
+    {
+      "entry": "持续健康治理",
+      "request": "PATCH /api/health-governance/issues/{}",
+      "partialSample": true,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 858,
+          "end": 865
+        },
+        {
+          "file": "server/healthGovernance.js",
+          "name": "HealthGovernance.updateIssue",
+          "start": 627,
+          "end": 650,
+          "uses": 1
+        },
+        {
+          "file": "server/healthGovernance.js",
+          "name": "HealthGovernance.snapshot",
+          "start": 665,
+          "end": 676,
+          "uses": 3
+        },
+        {
+          "file": "server/projectManager.js",
+          "name": "ProjectManager.getProject",
+          "start": 523,
+          "end": 527,
+          "uses": 20
+        }
+      ]
+    },
+    {
+      "entry": "注册代码库",
+      "action": "重试上传",
+      "request": "POST /api/projects/upload",
+      "partialSample": true,
+      "cautions": [],
+      "sources": [
+        {
+          "file": "server/index.js",
+          "start": 563,
+          "end": 580
+        },
+        {
+          "file": "server/projectManager.js",
+          "name": "ProjectManager.registerUpload",
+          "start": 458,
+          "end": 521,
+          "uses": 1
+        },
+        {
+          "file": "server/index.js",
+          "name": "registerSafetyProjectNonBlocking",
+          "start": 452,
+          "end": 461,
+          "uses": 1
+        },
+        {
+          "file": "server/projectManager.js",
+          "name": "ProjectManager.listProjects",
+          "start": 529,
+          "end": 534,
+          "uses": 1
+        }
+      ]
+    }
+  ]
+}

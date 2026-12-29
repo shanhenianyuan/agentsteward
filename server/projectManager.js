@@ -867,7 +867,7 @@ export class ProjectManager {
       const compressed = await fs.readFile(file);
       const raw = await gunzipAsync(compressed, { maxOutputLength: MAX_INDEX_CACHE_BYTES });
       const payload = JSON.parse(raw.toString('utf8'));
-      if (payload?.schemaVersion !== 6 || payload.projectId !== project.id || !payload.architecture || !payload.quality) return false;
+      if (payload?.schemaVersion !== 7 || payload.projectId !== project.id || !payload.architecture || !payload.quality) return false;
       const snapshot = this.snapshots.get(project.id) || new Map();
       const currentFingerprint = fingerprintSnapshot(snapshot);
       if (!payload.fingerprint || payload.fingerprint !== currentFingerprint) return false;
@@ -899,7 +899,7 @@ export class ProjectManager {
 
   async persistIndexCache(project, indexed) {
     const payload = {
-      schemaVersion: 6, projectId: project.id, fingerprint: indexed.fingerprint,
+      schemaVersion: 7, projectId: project.id, fingerprint: indexed.fingerprint,
       updatedAt: indexed.updatedAt, architecture: indexed.architecture, quality: indexed.quality
     };
     const serialized = Buffer.from(JSON.stringify(payload));
