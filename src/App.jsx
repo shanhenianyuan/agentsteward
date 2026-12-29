@@ -1,3 +1,5 @@
+import {IconTool,CanvasPopover} from './CanvasControls.jsx';
+import {Menu, Map as MapIcon, Workflow, PanelTop, Maximize, Minus, Route, Info} from 'lucide-react';
 import FunctionMap from './FunctionMap.jsx';
 import { uploadFolder } from './upload.js';
 import { linkGroups, evidencePaths, folderGraph, projectGraph } from './architectureGraph.js';
@@ -1912,7 +1914,7 @@ function GraphCanvas({ cytoscape, modules, edges, selectedModule, onSelect, file
   };
 
   return <div className="project-graph-shell">
-    <div className="project-graph-controls"><span><i className="graph-key-node" />{fileMode ? "文件节点" : "模块节点"} <i className="graph-key-edge" />静态依赖边</span><div><button type="button" onClick={() => runViewAction('read')}>清晰视图 · {zoom}%</button><button type="button" title="放大"  onClick={() => runViewAction('plus')}>＋</button><button type="button" title="缩小" onClick={() => runViewAction('minus')}>−</button><button type="button" title="适配全图" onClick={() => runViewAction('fit')}>适配全图</button></div></div>
+    <div className="project-graph-controls"><CanvasPopover icon={Info} label="图谱说明"><p>{hint || '拖动平移 · 滚轮缩放 · 箭头指向依赖项 · 连线数字为关系条数'}</p><p>{fileMode ? "文件节点" : "模块节点"} · 静态依赖边</p></CanvasPopover><IconTool icon={ScanSearch} label={'清晰视图 · '+zoom+'%'} onClick={()=>runViewAction('read')}/><IconTool icon={Plus} label="放大" onClick={()=>runViewAction('plus')}/><IconTool icon={Minus} label="缩小" onClick={()=>runViewAction('minus')}/><IconTool icon={Maximize} label="适配全图" onClick={()=>runViewAction('fit')}/></div>
     <div className="project-cytoscape-viewport" ref={containerRef} aria-label={fileMode ? "文件依赖图，可缩放与拖动" : "代码模块拓扑图，可缩放与拖动"} />
     <div className="project-graph-tip"> {hint || '拖动平移 · 滚轮缩放 · 箭头指向依赖项 · 连线数字为关系条数'}</div>
   </div>;
@@ -2103,25 +2105,25 @@ function CodeArchitecturePage({ changes, registry, view, onView, children, event
     <div className={'code-architecture-layout studio'+(deep?' is-deep':'')+(mini?'':' mini-off')}>
       <div hidden={!showBusiness} className="business-layer"><FunctionMap changes={changes} key={project.id+"-"+architecture.fingerprint} api={api} projectId={project.id} architecture={architecture} registry={registry} open={inspectFile} manage={()=>onView('features')}/></div>
       <nav className="atlas-top"  aria-label="INTERACTIVE TOPOLOGY">
-        <button aria-label="工程菜单" onClick={()=>setMenu(!menu)}>☰</button>
-        <button onClick={()=>enter(root)} title="返回全局模块图谱"><Network size={16}/> {project.name}</button>
-        <button onClick={()=>{setBusiness(!showBusiness);enter(root);onView('architecture')}}>{showBusiness?'目录图':'功能拓扑'}</button>
-        {deep && crumbs.map((part,i)=><button key={i} onClick={()=>enter(scope===null?null:crumbs.slice(0,i+1).join('/')+'/')}> / {part}</button>)}
-        {focus && <strong>{focus.split('/').at(-1)}</strong>}
+        <IconTool icon={Menu} label="工程菜单" onClick={()=>setMenu(!menu)}/>
+        <IconTool icon={Network} label="返回全局模块图谱" onClick={()=>enter(root)}/>
+        <IconTool icon={showBusiness?Folder:Workflow} label={showBusiness?'目录图':'功能拓扑'} onClick={()=>{setBusiness(!showBusiness);enter(root);onView('architecture')}}/>
+        <CanvasPopover icon={Route} label="项目与当前位置"><strong>{project.name}</strong>{deep && crumbs.map((part,i)=><button key={i} onClick={()=>enter(scope===null?null:crumbs.slice(0,i+1).join('/')+'/')}> / {part}</button>)}
+        {focus && <strong>{focus.split('/').at(-1)}</strong>}</CanvasPopover>
       </nav>
       {menu && <button className="atlas-dismiss" aria-label="收起菜单" onClick={()=>setMenu(false)}/>}
       <nav className="atlas-tools">
-        {!deep && !showBusiness && <input placeholder="定位模块" value={find} onChange={e=>setFind(e.target.value)}/>}
-        {deep && <button onClick={()=>setMini(!mini)}>{mini?'隐藏总览':'显示总览'}</button>}
-        <select className="view-picker" aria-label="架构关联视图" value={view} onChange={e=>onView(e.target.value)}>
+        {!deep && !showBusiness && <CanvasPopover icon={Search} label="定位目录" active={!!find}><input placeholder="定位模块" value={find} onChange={e=>setFind(e.target.value)}/>{find && <div className="map-search-results">{lookup.length ? lookup.map(n=><button key={n.id} onClick={()=>{choose(n);setFind('')}}>{n.caption}</button>):'没有匹配节点'}</div>}</CanvasPopover>}
+        {deep && <IconTool icon={MapIcon} label={mini?'隐藏总览':'显示总览'} aria-pressed={mini} onClick={()=>setMini(!mini)}/>}
+        <div className="canvas-select" title="架构关联视图"><PanelTop size={18} aria-hidden="true"/><select className="view-picker" aria-label="架构关联视图" value={view} onChange={e=>onView(e.target.value)}>
           {Object.entries(views).map(([id,label])=><option key={id} value={id}>{label}</option>)}
-        </select>
-        {view!=='architecture' && <button onClick={()=>setTab(tab==='tool'?'tree':'tool')}>{tab==='tool'?'收起':'工具'}</button>}
-        {paths.length>0 && view!=='architecture' && <button onClick={()=>setTab('links')}>关联 {paths.length}</button>}
-        <button title="重新解析" onClick={onRescan}><RefreshCw size={16}/></button>
-        <button title="接入代码库" onClick={onAddProject}><Plus size={16}/></button>
+        </select></div>
+        {view!=='architecture' && <IconTool icon={Settings2} label={tab==='tool'?'收起':'工具'} onClick={()=>setTab(tab==='tool'?'tree':'tool')}/>}
+        {paths.length>0 && view!=='architecture' && <IconTool icon={Link2} label={'关联文件 '+paths.length} onClick={()=>setTab('links')}/>}
+        <IconTool icon={RefreshCw} label="重新解析" onClick={onRescan}/>
+        <IconTool icon={Plus} label="接入代码库" onClick={onAddProject}/>
       </nav>
-      {!deep && find && <div className="focus-nav map-results">{lookup.length ? lookup.map(n=><button key={n.id} onClick={()=>choose(n)}>{n.caption}</button>):'没有匹配节点'}</div>}
+
       <section className="code-architecture-graph panel master">
         {deep && <button className="mini-title" onClick={()=>enter(root)}>全局架构 · {selectedGroup?.caption || project.name} ↗</button>}
         <ProjectArchitectureGraph modules={linked.nodes} edges={globalGraph.edges} selectedModule={selected} onSelect={choose}/>

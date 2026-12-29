@@ -1,3 +1,21 @@
+# 4.7.0
+Node 24; production build, static checks and 237 automated tests pass. Chromium uploaded the 4.6.0 `src` and `server`, exercising task-plan dual branches, interface and function drill-down, back navigation, the technical graph and narrow-viewport canvas. Real model integration and production-load acceptance were not performed.
+
+# 4.6.0
+Node 24; `npm ci`, build, static checks and 235 tests pass. Local JSX entry analysis validated by self-analysis replay against the 4.5.0 top-level files (`docs/replay46`), plus browser replay via `canvas_smoke.py`. Dynamic dispatch, indirect callbacks and reflection remain unverified.
+
+# 4.5.0
+Node 24; `npm ci`, `npm run build`, `npm start` verified locally. Self-analysis replay against the 4.4.0 top-level files (`docs/analysis` two JSONs) passes. Local provider default; Harness/chat adapters verified at interface level only, no paid model calls, no production load.
+
+# 4.4.0
+Build and 231 tests pass. AST-extracted feature entries and partial route matching validated on this project's own `src`/`server`. No model credentials used; business-semantic review and production load not evaluated.
+
+# 4.3.0
+Build and 228 tests pass. `canvas_smoke.py` with real Chromium validated full-viewport canvas, icon interactions, technical-view drill-down and edge safety. Screenshots are structural mode without model credentials.
+
+# 4.2.0
+Build and 226 tests pass. Deep-semantics pipeline verified structurally (chunking, induction bounds, review sampling) without a connected model. Feature/technical dual-architecture mapping validated on local source.
+
 # 4.1.0
 Static checks, build, 222 automated tests and the local structural-pattern browser tests pass. Agent contracts are constrained by fixed-output test evidence; no paid model was connected and real model naming quality was not verified. Old screenshots represent historical versions only.
 

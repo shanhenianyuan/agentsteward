@@ -1,3 +1,5 @@
+import {synthesize} from './businessEngine.js';
+import {uiFacts} from './uiFacts.js';
 import {httpMap} from './httpMap.js';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -157,7 +159,7 @@ function sourceSymbolDescriptor(declaration, root, api) {
   else if (api.isPropertyDeclaration(declaration) || api.isPropertySignature(declaration)) type = 'property';
   else if (variable && (declaration.parent?.flags & api.NodeFlags.Const)) type = 'constant';
   else if (variable) type = 'variable';
-  return { filePath, name, qualifiedName: `${owner}${name}`, type, line: lineOf(sourceFile, declaration), exported: isExported(declaration, api) };
+  return { filePath, name, qualifiedName: `${owner}${name}`, type, line: lineOf(sourceFile, declaration), endLine:endLineOf(sourceFile,declaration), exported: isExported(declaration, api) };
 }
 
 /**
@@ -207,7 +209,7 @@ export async function buildTypeScriptCallGraph(root, filePaths = [], report) {
     const edges = new Map();
     const referenceEdges = new Map();
     const fileEdges = new Map();
-    const http=httpMap(ts);
+    const http=httpMap(ts),ui=uiFacts(ts,checker),sites=[],signals=new Map();
     let unresolvedCalls = 0;
     let externalCalls = 0;
     const unresolvedCallSites = [];
@@ -246,6 +248,7 @@ export async function buildTypeScriptCallGraph(root, filePaths = [], report) {
       if (!candidateFiles.has(absolute)) continue;
       const relative = path.relative(absoluteRoot, absolute).split(path.sep).join('/');
       if (!JS_TS.has(path.extname(relative).toLowerCase())) continue;
+      ui.scan(sourceFile,relative);
       const visit = (node, owner = null) => {
         let currentOwner = owner;
         const descriptor = sourceSymbolDescriptor(node, absoluteRoot, ts);
@@ -256,6 +259,27 @@ export async function buildTypeScriptCallGraph(root, filePaths = [], report) {
         }
         if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) addModuleEdge(sourceFile, node.moduleSpecifier.text, lineOf(sourceFile, node));
         if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) addModuleEdge(sourceFile, node.moduleSpecifier.text, lineOf(sourceFile, node));
+        if(currentOwner&&signals.size<20000){
+          const init=ts.isPropertyAssignment(node)&&ts.isIdentifier(node.name)&&ts.isStringLiteral(node.initializer);
+          const compare=ts.isBinaryExpression(node)&&ts.isPropertyAccessExpression(node.left)&&ts.isStringLiteral(node.right)&&
+            [ts.SyntaxKind.EqualsEqualsEqualsToken,ts.SyntaxKind.ExclamationEqualsEqualsToken].includes(node.operatorToken.kind);
+          if(init||compare){
+            const field=init?node.name.text:node.left.name.text,value=(init?node.initializer:node.right).text;
+            const rows=signals.get(currentOwner.id)||[];
+            if(rows.length<20&&value.length<=48&&/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(value)){
+              rows.push({kind:init?'字段初始化':'字段判断',field,value,line:lineOf(sourceFile,node)});
+              signals.set(currentOwner.id,rows);
+            }
+          }
+          const kind=ts.isThrowStatement(node)?'异常抛出':ts.isCatchClause(node)?'异常捕获':ts.isIfStatement(node)&&
+            (ts.isThrowStatement(node.thenStatement)||(ts.isBlock(node.thenStatement)&&node.thenStatement.statements.some(ts.isThrowStatement)))?'条件拒绝':
+            ts.isBinaryExpression(node)&&node.operatorToken.kind===ts.SyntaxKind.EqualsToken&&ts.isPropertyAccessExpression(node.left)?'属性赋值':null;
+          if(kind){
+            const rows=signals.get(currentOwner.id)||[];
+            if(rows.length<12)rows.push({kind,line:lineOf(sourceFile,node)});
+            signals.set(currentOwner.id,rows);
+          }
+        }
         if(ts.isCallExpression(node))http.collect(node,relative,lineOf(sourceFile,node));
         if (ts.isCallExpression(node) && node.arguments.length === 1 && ts.isStringLiteral(node.arguments[0])) {
           const expression = node.expression;
@@ -270,7 +294,15 @@ export async function buildTypeScriptCallGraph(root, filePaths = [], report) {
             try { resolved = checker.getAliasedSymbol(resolved); } catch { /* unresolved alias */ }
           }
           const targetDeclarations = resolved?.getDeclarations?.() || (resolved?.valueDeclaration ? [resolved.valueDeclaration] : []);
-          const targetDescriptor = targetDeclarations.map(descriptorFor).find(Boolean);
+          // A reference to a parameter or an assigned callback is not a call to its enclosing constructor.
+          const targetDescriptor = targetDeclarations.filter(d=>ts.isFunctionDeclaration(d)||ts.isMethodDeclaration(d)||
+            ts.isMethodSignature(d)||ts.isConstructorDeclaration(d)||ts.isClassDeclaration(d)||
+            ((ts.isVariableDeclaration(d)||ts.isPropertyDeclaration(d))&&d.initializer&&
+              (ts.isArrowFunction(d.initializer)||ts.isFunctionExpression(d.initializer)))).map(descriptorFor).find(Boolean);
+          if(targetDescriptor&&sites.length<60000&&ts.isCallExpression(node)){
+            const t=targetDescriptor;
+            sites.push({offset:node.getStart(sourceFile),caller:currentOwner?.id,source:relative,line:lineOf(sourceFile,node),target:{id:t.id,name:t.qualifiedName,file:t.filePath,line:t.line,start:t.line,end:t.endLine}});
+          }
           if (currentOwner && targetDescriptor) {
             const id = `${currentOwner.id}->${targetDescriptor.id}`;
             edges.set(id, {
@@ -338,7 +370,7 @@ export async function buildTypeScriptCallGraph(root, filePaths = [], report) {
     return {
       available: true, parser: 'typescript-compiler-api', nodes: [...nodes.values()].slice(0, maxNodes),
       edges: [...edges.values()].slice(0, maxCalls), referenceEdges: [...referenceEdges.values()].slice(0, maxReferences),
-      httpEdges:http.resolve(), fileEdges: [...fileEdges.values()].slice(0, maxFiles), unresolvedCalls, unresolvedCallSites, unresolvedCallSitesTruncated, externalCalls, truncated,
+      uiFeatures:synthesize(ui.resolve(),sites,signals),httpEdges:http.resolve(), fileEdges: [...fileEdges.values()].slice(0, maxFiles), unresolvedCalls, unresolvedCallSites, unresolvedCallSitesTruncated, externalCalls, truncated,
       analyzedFiles: candidates.length, generatedAt: new Date().toISOString(),
       note: '静态调用与符号引用关系；动态分派、反射、依赖注入和字符串注册调用可能无法解析。'
     };

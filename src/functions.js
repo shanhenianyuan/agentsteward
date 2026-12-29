@@ -15,10 +15,15 @@ export function functionalMap(arch,registry){
    for(const path of [...(f.files||[]),...(f.symbols||[]).map(s=>s.filePath)])attach(g,path);
  }
  for(const f of files.values()){
-   if(owners.has(f.path)||testFile(f.path)||/(^|\/)(__tests__|tests?|examples?|docs)(\/|$)|\.(test|spec)\.|\.(md|json|css|ya?ml|toml|txt)$/i.test(f.path))continue;
+   if(testFile(f.path)||/(^|\/)(__tests__|tests?|examples?|docs)(\/|$)|\.(test|spec)\.|\.(md|json|css|ya?ml|toml|txt)$/i.test(f.path))continue;
+   const assigned=owners.get(f.path)||[];
+   if(assigned.some(g=>!g.blocks))continue;
+   const missing=(f.symbols||[]).filter(s=>!assigned.some(g=>g.blocks.some(b=>b.file===f.path&&s.line>=b.start&&s.line<=b.end)));
+   if(assigned.length&&!missing.length)continue;
    const folder=f.path.split('/').slice(0,-1).join('/')||'根目录';
    const name=f.path;
-   const g={id:'file:'+name,name,area:folder,unclassified:true,desc:'源码文件 · 尚未分析业务职责',files:new Map()};
+   const g={id:'file:'+name,name:assigned.length?name+' · 未归类符号':name,area:folder,unclassified:true,desc:'源码结构 · 业务职责待确认',files:new Map()};
+   if(assigned.length)g.blocks=missing.map(s=>({file:f.path,start:s.line,end:s.endLine||s.line}));
    groups.push(g);
    attach(g,f.path);
  }
@@ -43,6 +48,9 @@ export function functionalMap(arch,registry){
    g.tests=tests.length;
    g.testFiles=new Set();
    g.criteria=(g.acceptanceCriteria||[]).length;
+   g.reviewStats={implemented:0,partial:0,uncertain:0};
+   for(const c of g.review?.checks||[])g.reviewStats[c.status]=(g.reviewStats[c.status]||0)+1;
+   g.reviewCount=g.review?.reviewed?.length||0;
    g.executed=tests.filter(t=>['passed','failed','error'].includes(latest.get(t.id))).length;
    g.pass=tests.filter(t=>latest.get(t.id)==='passed').length;
    g.fail=tests.filter(t=>['failed','error'].includes(latest.get(t.id))).length;
@@ -62,11 +70,11 @@ export function functionalMap(arch,registry){
    connect(source,target,kind,label,line,handlerLine);
  }
  const byId=new Map(groups.map(g=>[g.id,g]));
- for(const g of groups)if(g.source==='dsh')for(const r of g.relations||[]){
+ for(const g of groups)if(['steward','dsh'].includes(g.source)||g.source==='ui')for(const r of g.relations||[]){
    const target=byId.get(r.target);
-   if(g.files.has(r.source)&&target?.files.has(r.dest))link(g,target,'智能体解释',r.why+' · '+r.source+' L'+r.line+' → '+r.dest+' L'+r.handlerLine,{...r,target:r.dest});
+   if(g.files.has(r.source)&&target?.files.has(r.dest))link(g,target,g.source==='ui'?r.kind:'智能体解释',r.why+' · '+r.source+' L'+r.line+' → '+r.dest+' L'+r.handlerLine,{...r,target:r.dest});
  }
- for(const [a,b,x,y,line] of arch.logicEdges||arch.callEvidence||[])register(a,b,'静态调用',a+(line?' L'+line:'')+' · '+x+' → '+b+' · '+y,line);
+ for(const [a,b,x,y,line,targetLine] of arch.logicEdges||arch.callEvidence||[])register(a,b,'静态调用',a+(line?' L'+line:'')+' · '+x+' → '+b+' · '+y,line,targetLine);
  for(const e of arch.fileEdges||[])register(e.source,e.target,'导入依赖',e.source+' → '+e.target);
  for(const e of arch.externalEdges||[])register(e.source,e.target,'外部依赖',e.source+' → '+e.target);
  for(const e of arch.httpEdges||[])register(e.source,e.target,'HTTP 匹配',e.request+' · '+e.source+' L'+e.line+' → '+e.target+' L'+e.handlerLine,e.line,e.handlerLine);
@@ -88,11 +96,11 @@ export function implementation(arch,group){
  const links=arch.logicEdges||arch.callEvidence||[];
  const starts=new Map();
  const exits=new Map();
- for(const [a,b,x,y,line] of links){
+ for(const [a,b,x,y,line,targetLine] of links){
    if(!a||!b||!x||!y||(a===b&&x===y))continue;
    const id=key(a,x);
    if(!exits.has(id))exits.set(id,[]);
-   exits.get(id).push({file:b,name:y,line});
+   exits.get(id).push({file:b,name:y,line,definition:targetLine});
    if(group.files.has(a)&&(!group.blocks||group.blocks.some(b=>b.file===a&&line>=b.start&&line<=b.end)))starts.set(id,{file:a,name:x});
  }
  const paths=[];

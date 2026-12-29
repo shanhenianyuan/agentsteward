@@ -1,0 +1,690 @@
+{
+  "files": 39,
+  "entries": 13,
+  "matches": 22,
+  "traced": 0,
+  "relations": 4,
+  "features": [
+    {
+      "id": "ui:src/App.jsx:699",
+      "source": "ui",
+      "area": "模型与策略",
+      "name": "模型与策略",
+      "description": "取消 · 测试连接 · 保存配置",
+      "files": [
+        "src/App.jsx"
+      ],
+      "blocks": [
+        {
+          "file": "src/App.jsx",
+          "line": 699,
+          "start": 699,
+          "end": 699
+        }
+      ],
+      "entry": 699,
+      "endpoints": [],
+      "relations": []
+    },
+    {
+      "id": "ui:src/App.jsx:776",
+      "source": "ui",
+      "area": "质量与风险",
+      "name": "质量与风险",
+      "description": "全部 · 高危 · 中危 · 提示",
+      "files": [
+        "src/App.jsx"
+      ],
+      "blocks": [
+        {
+          "file": "src/App.jsx",
+          "line": 2407,
+          "start": 2407,
+          "end": 2413
+        }
+      ],
+      "entry": 776,
+      "endpoints": [],
+      "relations": []
+    },
+    {
+      "id": "ui:src/App.jsx:777",
+      "source": "ui",
+      "area": "实时监控",
+      "name": "实时监控",
+      "description": "重新解析 · 浏览并注册代码库 · 接入智能体 · 查看接入方式 · 查看全部",
+      "files": [
+        "src/App.jsx"
+      ],
+      "blocks": [
+        {
+          "file": "src/App.jsx",
+          "line": 777,
+          "start": 777,
+          "end": 877
+        }
+      ],
+      "entry": 777,
+      "endpoints": [],
+      "relations": [
+        {
+          "target": "ui:src/App.jsx:776",
+          "source": "src/App.jsx",
+          "dest": "src/App.jsx",
+          "line": 854,
+          "handlerLine": 776,
+          "kind": "页面跳转",
+          "why": "打开 质量与风险"
+        }
+      ]
+    },
+    {
+      "id": "ui:src/App.jsx:878",
+      "source": "ui",
+      "area": "任务计划",
+      "name": "任务计划",
+      "description": "接收任务并生成开发计划 · 审批计划并创建隔离开发任务",
+      "files": [
+        "src/App.jsx",
+        "server/index.js"
+      ],
+      "blocks": [
+        {
+          "file": "src/App.jsx",
+          "line": 905,
+          "start": 905,
+          "end": 1037
+        },
+        {
+          "file": "server/index.js",
+          "line": 1071,
+          "start": 1071,
+          "end": 1074
+        },
+        {
+          "file": "server/index.js",
+          "line": 1082,
+          "start": 1082,
+          "end": 1085
+        }
+      ],
+      "entry": 878,
+      "endpoints": [
+        {
+          "key": "POST /api/tasks/intake",
+          "line": 930,
+          "handler": {
+            "file": "server/index.js",
+            "line": 1071,
+            "start": 1071,
+            "end": 1074
+          }
+        },
+        {
+          "key": "POST /api/tasks/{}/approve-plan",
+          "line": 948,
+          "handler": {
+            "file": "server/index.js",
+            "line": 1082,
+            "start": 1082,
+            "end": 1085
+          }
+        }
+      ],
+      "relations": [
+        {
+          "target": "ui:src/App.jsx:883",
+          "source": "src/App.jsx",
+          "dest": "src/App.jsx",
+          "line": 878,
+          "handlerLine": 883,
+          "kind": "共享输入",
+          "why": "taskPlans"
+        }
+      ]
+    },
+    {
+      "id": "ui:src/App.jsx:879",
+      "source": "ui",
+      "area": "功能清单",
+      "name": "功能清单",
+      "description": "新增历史测试 · 登记功能 · 取消 · 保存功能档案 · 保存测试用例 · 编辑档案",
+      "files": [
+        "src/App.jsx",
+        "server/index.js"
+      ],
+      "blocks": [
+        {
+          "file": "src/App.jsx",
+          "line": 1039,
+          "start": 1039,
+          "end": 1120
+        },
+        {
+          "file": "server/index.js",
+          "line": 1040,
+          "start": 1040,
+          "end": 1043
+        },
+        {
+          "file": "server/index.js",
+          "line": 1044,
+          "start": 1044,
+          "end": 1062
+        }
+      ],
+      "entry": 879,
+      "endpoints": [
+        {
+          "key": "POST /api/test-cases",
+          "line": 1080,
+          "handler": {
+            "file": "server/index.js",
+            "line": 1040,
+            "start": 1040,
+            "end": 1043
+          }
+        },
+        {
+          "key": "POST /api/test-cases/run",
+          "line": 1090,
+          "handler": {
+            "file": "server/index.js",
+            "line": 1044,
+            "start": 1044,
+            "end": 1062
+          }
+        }
+      ],
+      "relations": [
+        {
+          "target": "ui:src/App.jsx:884",
+          "source": "src/App.jsx",
+          "dest": "src/App.jsx",
+          "line": 879,
+          "handlerLine": 884,
+          "kind": "共享输入",
+          "why": "featureData"
+        }
+      ]
+    },
+    {
+      "id": "ui:src/App.jsx:880",
+      "source": "ui",
+      "area": "影响图谱",
+      "name": "影响图谱",
+      "description": "分析影响范围",
+      "files": [
+        "src/App.jsx",
+        "server/index.js"
+      ],
+      "blocks": [
+        {
+          "file": "src/App.jsx",
+          "line": 1527,
+          "start": 1527,
+          "end": 1600
+        },
+        {
+          "file": "server/index.js",
+          "line": 712,
+          "start": 712,
+          "end": 728
+        }
+      ],
+      "entry": 880,
+      "endpoints": [
+        {
+          "key": "POST /api/impact/analyze",
+          "line": 1551,
+          "handler": {
+            "file": "server/index.js",
+            "line": 712,
+            "start": 712,
+            "end": 728
+          }
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "ui:src/App.jsx:881",
+      "source": "ui",
+      "area": "运行时证据",
+      "name": "运行时证据",
+      "description": "刷新 · 查看接入提示",
+      "files": [
+        "src/App.jsx",
+        "server/index.js"
+      ],
+      "blocks": [
+        {
+          "file": "src/App.jsx",
+          "line": 1356,
+          "start": 1356,
+          "end": 1404
+        },
+        {
+          "file": "server/index.js",
+          "line": 774,
+          "start": 774,
+          "end": 783
+        }
+      ],
+      "entry": 881,
+      "endpoints": [
+        {
+          "key": "GET /api/runtime/evidence",
+          "line": 1369,
+          "handler": {
+            "file": "server/index.js",
+            "line": 774,
+            "start": 774,
+            "end": 783
+          }
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "ui:src/App.jsx:882",
+      "source": "ui",
+      "area": "功能差分回归",
+      "name": "功能差分回归",
+      "description": "刷新 · 捕获基线 · 与捕获后新观测比较",
+      "files": [
+        "src/App.jsx",
+        "server/index.js"
+      ],
+      "blocks": [
+        {
+          "file": "src/App.jsx",
+          "line": 1406,
+          "start": 1406,
+          "end": 1523
+        },
+        {
+          "file": "server/index.js",
+          "line": 785,
+          "start": 785,
+          "end": 792
+        },
+        {
+          "file": "server/index.js",
+          "line": 730,
+          "start": 730,
+          "end": 735
+        },
+        {
+          "file": "server/index.js",
+          "line": 736,
+          "start": 736,
+          "end": 751
+        },
+        {
+          "file": "server/index.js",
+          "line": 752,
+          "start": 752,
+          "end": 772
+        }
+      ],
+      "entry": 882,
+      "endpoints": [
+        {
+          "key": "GET /api/features",
+          "line": 1429,
+          "handler": {
+            "file": "server/index.js",
+            "line": 785,
+            "start": 785,
+            "end": 792
+          }
+        },
+        {
+          "key": "GET /api/runtime/differentials",
+          "line": 1430,
+          "handler": {
+            "file": "server/index.js",
+            "line": 730,
+            "start": 730,
+            "end": 735
+          }
+        },
+        {
+          "key": "POST /api/runtime/baselines/capture",
+          "line": 1446,
+          "handler": {
+            "file": "server/index.js",
+            "line": 736,
+            "start": 736,
+            "end": 751
+          }
+        },
+        {
+          "key": "POST /api/runtime/baselines/{}/compare",
+          "line": 1461,
+          "handler": {
+            "file": "server/index.js",
+            "line": 752,
+            "start": 752,
+            "end": 772
+          }
+        }
+      ],
+      "relations": [
+        {
+          "target": "ui:src/App.jsx:883",
+          "source": "src/App.jsx",
+          "dest": "src/App.jsx",
+          "line": 882,
+          "handlerLine": 883,
+          "kind": "共用接口",
+          "why": "GET /api/runtime/differentials"
+        }
+      ]
+    },
+    {
+      "id": "ui:src/App.jsx:883",
+      "source": "ui",
+      "area": "智能回归治理",
+      "name": "智能回归治理",
+      "description": "刷新 · 生成测试设计 · 批准并创建实现任务 · 可信 Runner 逐用例验证 · 启用测试 · 分析跨功能异常",
+      "files": [
+        "src/App.jsx",
+        "server/index.js"
+      ],
+      "blocks": [
+        {
+          "file": "src/App.jsx",
+          "line": 1122,
+          "start": 1122,
+          "end": 1211
+        },
+        {
+          "file": "server/index.js",
+          "line": 888,
+          "start": 888,
+          "end": 891
+        },
+        {
+          "file": "server/index.js",
+          "line": 730,
+          "start": 730,
+          "end": 735
+        }
+      ],
+      "entry": 883,
+      "endpoints": [
+        {
+          "key": "GET /api/engineering/intelligence",
+          "line": 1139,
+          "handler": {
+            "file": "server/index.js",
+            "line": 888,
+            "start": 888,
+            "end": 891
+          }
+        },
+        {
+          "key": "GET /api/runtime/differentials",
+          "line": 1140,
+          "handler": {
+            "file": "server/index.js",
+            "line": 730,
+            "start": 730,
+            "end": 735
+          }
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "ui:src/App.jsx:884",
+      "source": "ui",
+      "area": "功能完整性证明",
+      "name": "功能完整性证明",
+      "description": "校验审计账本 · 刷新 · 添加标准 · 保存并递增契约版本 · 人工确认",
+      "files": [
+        "src/App.jsx",
+        "server/index.js"
+      ],
+      "blocks": [
+        {
+          "file": "src/App.jsx",
+          "line": 1213,
+          "start": 1213,
+          "end": 1354
+        },
+        {
+          "file": "server/index.js",
+          "line": 802,
+          "start": 802,
+          "end": 805
+        },
+        {
+          "file": "server/index.js",
+          "line": 806,
+          "start": 806,
+          "end": 815
+        },
+        {
+          "file": "server/index.js",
+          "line": 816,
+          "start": 816,
+          "end": 824
+        },
+        {
+          "file": "server/index.js",
+          "line": 829,
+          "start": 829,
+          "end": 836
+        },
+        {
+          "file": "server/index.js",
+          "line": 825,
+          "start": 825,
+          "end": 828
+        }
+      ],
+      "entry": 884,
+      "endpoints": [
+        {
+          "key": "GET /api/assurance",
+          "line": 1241,
+          "handler": {
+            "file": "server/index.js",
+            "line": 802,
+            "start": 802,
+            "end": 805
+          }
+        },
+        {
+          "key": "PUT /api/assurance/contracts/{}",
+          "line": 1277,
+          "handler": {
+            "file": "server/index.js",
+            "line": 806,
+            "start": 806,
+            "end": 815
+          }
+        },
+        {
+          "key": "POST /api/assurance/contracts/{}/attest",
+          "line": 1296,
+          "handler": {
+            "file": "server/index.js",
+            "line": 816,
+            "start": 816,
+            "end": 824
+          }
+        },
+        {
+          "key": "POST /api/assurance/ledger/verify",
+          "line": 1305,
+          "handler": {
+            "file": "server/index.js",
+            "line": 829,
+            "start": 829,
+            "end": 836
+          }
+        },
+        {
+          "key": "GET /api/assurance/proofs/{}",
+          "line": 1313,
+          "handler": {
+            "file": "server/index.js",
+            "line": 825,
+            "start": 825,
+            "end": 828
+          }
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "ui:src/App.jsx:885",
+      "source": "ui",
+      "area": "持续健康治理",
+      "name": "持续健康治理",
+      "description": "刷新数据 · 开始第一次健康扫描 · 保存治理策略 · 待处理 · 严重 · 高风险",
+      "files": [
+        "src/App.jsx",
+        "server/index.js"
+      ],
+      "blocks": [
+        {
+          "file": "src/App.jsx",
+          "line": 2275,
+          "start": 2275,
+          "end": 2403
+        },
+        {
+          "file": "server/index.js",
+          "line": 838,
+          "start": 838,
+          "end": 843
+        },
+        {
+          "file": "server/index.js",
+          "line": 844,
+          "start": 844,
+          "end": 850
+        },
+        {
+          "file": "server/index.js",
+          "line": 851,
+          "start": 851,
+          "end": 857
+        },
+        {
+          "file": "server/index.js",
+          "line": 866,
+          "start": 866,
+          "end": 873
+        },
+        {
+          "file": "server/index.js",
+          "line": 858,
+          "start": 858,
+          "end": 865
+        }
+      ],
+      "entry": 885,
+      "endpoints": [
+        {
+          "key": "GET /api/health-governance",
+          "line": 2290,
+          "handler": {
+            "file": "server/index.js",
+            "line": 838,
+            "start": 838,
+            "end": 843
+          }
+        },
+        {
+          "key": "POST /api/health-governance/scan",
+          "line": 2303,
+          "handler": {
+            "file": "server/index.js",
+            "line": 844,
+            "start": 844,
+            "end": 850
+          }
+        },
+        {
+          "key": "POST /api/health-governance/ledger/verify",
+          "line": 2314,
+          "handler": {
+            "file": "server/index.js",
+            "line": 851,
+            "start": 851,
+            "end": 857
+          }
+        },
+        {
+          "key": "PUT /api/health-governance/policy",
+          "line": 2328,
+          "handler": {
+            "file": "server/index.js",
+            "line": 866,
+            "start": 866,
+            "end": 873
+          }
+        },
+        {
+          "key": "PATCH /api/health-governance/issues/{}",
+          "line": 2345,
+          "handler": {
+            "file": "server/index.js",
+            "line": 858,
+            "start": 858,
+            "end": 865
+          }
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "ui:src/App.jsx:890",
+      "source": "ui",
+      "area": "注册代码库",
+      "name": "注册代码库",
+      "description": "选择文件夹并自动上传 · 取消 · 重试上传",
+      "files": [
+        "src/App.jsx"
+      ],
+      "blocks": [
+        {
+          "file": "src/App.jsx",
+          "line": 890,
+          "start": 890,
+          "end": 890
+        }
+      ],
+      "entry": 890,
+      "endpoints": [],
+      "relations": []
+    },
+    {
+      "id": "ui:src/App.jsx:899",
+      "source": "ui",
+      "area": "智能体接入",
+      "name": "智能体接入",
+      "description": "复制 · Python · JavaScript / TypeScript · 复制接入代码",
+      "files": [
+        "src/App.jsx"
+      ],
+      "blocks": [
+        {
+          "file": "src/App.jsx",
+          "line": 2261,
+          "start": 2261,
+          "end": 2274
+        }
+      ],
+      "entry": 899,
+      "endpoints": [],
+      "relations": []
+    }
+  ]
+}

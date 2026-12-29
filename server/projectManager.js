@@ -867,7 +867,7 @@ export class ProjectManager {
       const compressed = await fs.readFile(file);
       const raw = await gunzipAsync(compressed, { maxOutputLength: MAX_INDEX_CACHE_BYTES });
       const payload = JSON.parse(raw.toString('utf8'));
-      if (payload?.schemaVersion !== 2 || payload.projectId !== project.id || !payload.architecture || !payload.quality) return false;
+      if (payload?.schemaVersion !== 6 || payload.projectId !== project.id || !payload.architecture || !payload.quality) return false;
       const snapshot = this.snapshots.get(project.id) || new Map();
       const currentFingerprint = fingerprintSnapshot(snapshot);
       if (!payload.fingerprint || payload.fingerprint !== currentFingerprint) return false;
@@ -899,7 +899,7 @@ export class ProjectManager {
 
   async persistIndexCache(project, indexed) {
     const payload = {
-      schemaVersion: 2, projectId: project.id, fingerprint: indexed.fingerprint,
+      schemaVersion: 6, projectId: project.id, fingerprint: indexed.fingerprint,
       updatedAt: indexed.updatedAt, architecture: indexed.architecture, quality: indexed.quality
     };
     const serialized = Buffer.from(JSON.stringify(payload));
@@ -1198,10 +1198,11 @@ export class ProjectManager {
       testPassRate: latestTestRun?.total > 0 ? Math.round((latestTestRun.passed || 0) / latestTestRun.total * 100) : null
     };
     const parser = parserAvailability();
+    const definitionLines=new Map((architecture.callGraph?.nodes||[]).map(n=>[n.id,n.line]));
     return {
       project: { id: project.id, name: project.name, source: project.source },
       index: this.getIndexStatus(project.id),
-      architecture: { ...architecture, logicEdges: (architecture.callGraph?.edges || []).slice(0,8000).map(e=>[e.callerFile,e.calleeFile,e.caller,e.callee,e.line]), callGraph: undefined, activeFiles: [...activeFiles] },
+      architecture: { ...architecture, logicEdges: (architecture.callGraph?.edges || []).slice(0,8000).map(e=>[e.callerFile,e.calleeFile,e.caller,e.callee,e.line,definitionLines.get(e.calleeId)]), callGraph: undefined, activeFiles: [...activeFiles] },
       summary, agents, events, quality, qualityRuns, gate, git, traces,
       parser, activityBuckets, telemetry: { events24h: events24h.length, unattributedChanges, ambiguousChanges, lastEventAt: projectEvents[0]?.receivedAt || projectEvents[0]?.timestamp || null },
       system: { dataPersistence: Boolean(this.eventStore), eventRetention: 3000, generatedAt: new Date().toISOString() }
@@ -1446,7 +1447,7 @@ export class ProjectManager {
     onProgress({ stage: '代码图谱构建完成，后台生成质量基线', progress: 94, filesIndexed: indexedFileCount, totalFiles: records.length, modules: modules.length, dependencyEdges: edges.length });
     return {
       modules, files: fileModels.sort((a, b) => a.path.localeCompare(b.path)), lines,
-      edges, fileEdges, httpEdges:callGraph.httpEdges||[], callGraph, symbols: allSymbols, parseErrors,
+      edges, fileEdges, uiFeatures:callGraph.uiFeatures||[], httpEdges:callGraph.httpEdges||[], callGraph, symbols: allSymbols, parseErrors,
       fingerprint: fingerprintSnapshot(fingerprintFiles),
       parserCoverage: { astFiles, totalSourceFiles: fileModels.filter((file) => SOURCE_EXTENSIONS.has(path.extname(file.path).toLowerCase())).length },
       parseCache: { hits: parseCacheHits, misses: parseCacheMisses },

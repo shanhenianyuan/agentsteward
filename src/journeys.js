@@ -1,5 +1,8 @@
-export function journeys(groups){
- const steps=groups.filter(g=>g.source==='dsh'&&Number.isInteger(g.order)&&g.action).sort((a,b)=>a.order-b.order).map(({id,action})=>({id,action}));
+export function journeys(groups,scenarios=[]){
+ const lookup=new Map(groups.map(g=>[g.id,g]));
+ const validated=scenarios.map(j=>({...j,steps:j.steps.filter(s=>lookup.has(s.id))})).filter(j=>j.steps.length>1);
+ if(validated.length)return validated;
+ const steps=groups.filter(g=>['steward','dsh'].includes(g.source)&&Number.isInteger(g.order)&&g.action).sort((a,b)=>a.order-b.order).map(({id,action})=>({id,action}));
  return steps.length?[{title:'智能体推断',steps}]:[];
 }
 export function operations(group,chains){

@@ -1,3 +1,5 @@
+import {IconTool,CanvasPopover} from './CanvasControls.jsx';
+import {ArrowUpLeft,Code2,Search,Info,SlidersHorizontal,Minus,Plus,Maximize,ChevronLeft,ChevronRight} from 'lucide-react';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {drillModel,layoutDrill} from './drill.js';
 
@@ -41,7 +43,7 @@ export default function DrillGraph({architecture,projectId,scope,file,drill,open
  },[file,projectId,architecture.fingerprint,retry]);
  const model=useMemo(()=>drillModel(architecture,scope,file,calls,symbol,mode),[architecture,scope,file,calls,symbol,mode]);
  const graph=useMemo(()=>layoutDrill(model,query,page,width),[model,query,page,width]);
- const zoom=scale??Math.max(.84,Math.min(1.24,(width-80)/graph.width,((box.current?.clientHeight||800)-230)/graph.height));
+ const zoom=scale??Math.max(.84,Math.min(1.24,(width-80)/graph.width,((box.current?.clientHeight||800)-80)/graph.height));
  const central=model.anchor;
  const focused=central.kind!=='anchor';
  useEffect(()=>{
@@ -64,21 +66,17 @@ export default function DrillGraph({architecture,projectId,scope,file,drill,open
  const pointed=graph.nodes.find(n=>n.id===hover);
  return <div className="deep">
    <div className="deep-bar deep-primary">
-     <button disabled={!file && scope===""} onClick={()=>{if(focused){reset();setSymbol('');}else back();}}>← 上一层</button>
-     <strong>{focused?central.title+" · ":""}{focused?'函数调用图':file?'文件与符号图':'目录依赖图'}</strong>
-     {file && <button onClick={()=>source(file,central.line)}>查看源码</button>}
-     <input placeholder="搜索本层节点" aria-label="搜索本层节点" value={query} onChange={e=>{setQuery(e.target.value);setPage(0)}}/>
+     <IconTool icon={ArrowUpLeft} label="上一层" disabled={!file && scope===""} onClick={()=>{if(focused){reset();setSymbol('');}else back();}}/>
+     <CanvasPopover icon={Info} label="当前图谱及关系说明"><strong>{focused?central.title+" · ":""}{focused?'函数调用图':file?'文件与符号图':'目录依赖图'}</strong><p>┄ 包含　<span style={{color:colors.import}}>→ 依赖</span>　<span style={{color:colors.call}}>→ 调用</span></p><p>{pointed ? [pointed.path,pointed.title,pointed.meta].filter(Boolean).join(' · '):'点目录或符号继续下钻，拖动空白处平移'}</p>{file&&(!calls||calls.error||!calls.available||calls.truncated)&&<p>{!calls?'正在读取调用索引…':calls.error?<button onClick={()=>setRetry(r=>r+1)}>调用索引读取失败，重试</button>:!calls.available?'当前文件无可用调用索引':'调用图已截断'}</p>}</CanvasPopover>
+     {file && <IconTool icon={Code2} label="查看源码" onClick={()=>source(file,central.line)}/>}
+     <CanvasPopover icon={Search} label="搜索本层节点" active={!!query}><input placeholder="搜索本层节点" aria-label="搜索本层节点" value={query} onChange={e=>{setQuery(e.target.value);setPage(0)}}/></CanvasPopover>
+     {file && !focused && <CanvasPopover icon={SlidersHorizontal} label="关系筛选" active={mode!=='all'}>{Object.entries({all:'全部',files:'文件依赖',symbols:'符号与调用'}).map(([key,name])=><button key={key} aria-pressed={mode===key} onClick={()=>{reset();setMode(key)}}>{name}</button>)}<small>{peerCount} 个关联文件</small></CanvasPopover>}
    </div>
-   {file && !focused && <div className="deep-bar deep-modes">
-     {Object.entries({all:'全部',files:'文件依赖',symbols:'符号与调用'}).map(([key,name])=><button key={key} aria-pressed={mode===key} onClick={()=>{reset();setMode(key)}}>{name}</button>)}
-     {mode!=='symbols' && <small>{peerCount} 个关联文件</small>}
-   </div>}
    <div className="deep-bar deep-zoom">
-     <span>┄ 包含</span><span style={{color:colors.import}}>→ 依赖</span>{file&&<span style={{color:colors.call}}>→ 调用</span>}
-     <button onClick={()=>setZoom(Math.max(.35,zoom-.15))}>−</button>
-     <button onClick={()=>setZoom(1)}>{Math.round(zoom*100)}%</button>
-     <button onClick={()=>setZoom(Math.min(2,zoom+.15))}>＋</button>
-     <button onClick={()=>setZoom(Math.min(1.35,width/graph.width,(box.current.clientHeight-8)/graph.height))}>全图</button>
+     <IconTool icon={Minus} label="缩小" onClick={()=>setZoom(Math.max(.35,zoom-.15))}/>
+     <IconTool label="重置缩放" onClick={()=>setZoom(1)}>{Math.round(zoom*100)}%</IconTool>
+     <IconTool icon={Plus} label="放大" onClick={()=>setZoom(Math.min(2,zoom+.15))}/>
+     <IconTool icon={Maximize} label="全图" onClick={()=>setZoom(Math.min(1.35,width/graph.width,(box.current.clientHeight-8)/graph.height))}/>
    </div>
    <div className="deep-canvas" ref={box}
     onPointerDown={e=>{if(e.target.closest('[data-kind]')||e.pointerType==='touch')return;const el=e.currentTarget;drag.current=[e.clientX+el.scrollLeft,e.clientY+el.scrollTop];el.setPointerCapture(e.pointerId);}}
@@ -101,12 +99,7 @@ export default function DrillGraph({architecture,projectId,scope,file,drill,open
      })}
     </svg>
    </div>
-   <div className="deep-bar deep-pages">
-    <span>{graph.total} 个节点</span>
-    {graph.pages>1&&<><button disabled={!graph.index} onClick={()=>setPage(graph.index-1)}>上一页</button>{graph.index+1}/{graph.pages}<button disabled={graph.index+1>=graph.pages} onClick={()=>setPage(graph.index+1)}>下一页</button></>}
-   </div>
+   {graph.pages>1&&<div className="deep-bar deep-pages"><IconTool icon={ChevronLeft} label="上一页" disabled={!graph.index} onClick={()=>setPage(graph.index-1)}/><span>{graph.index+1}/{graph.pages}</span><IconTool icon={ChevronRight} label="下一页" disabled={graph.index+1>=graph.pages} onClick={()=>setPage(graph.index+1)}/></div>}
 
-   <div className="deep-note deep-hint">{pointed ? [pointed.path,pointed.title,pointed.meta].filter(Boolean).join(' · '):query&&!graph.total?'未匹配，清除搜索可恢复本层':focused&&!graph.total?'未解析到直接调用关系':file?'点符号查看调用链，点关联文件继续下钻':'点目录进入下一层，点文件查看依赖和符号'}</div>
-   {file && (!calls||calls.error||!calls.available||calls.truncated) && <div className="deep-note deep-status">{!calls?'正在读取调用索引…':calls.error?<button onClick={()=>setRetry(r=>r+1)}>调用索引读取失败，重试</button>:!calls.available?'当前文件无可用的调用索引，仅展示已解析关系':calls.truncated?'调用图已截断，仅展示已收录关系':'静态调用分析 · 动态调用可能缺失'}</div>}
  </div>;
 }

@@ -59,9 +59,41 @@ export function overview(groups,scope){
 export function impact(g,events){
  const changed=events.filter(e=>g.files.has(e.filePath));
  const seen=new Set([g.id]),affected=[],queue=[g];
- for(const node of queue)for(const {a} of node.incoming){
+ for(const node of queue)for(const {a,proof} of node.incoming){
+   if(proof?.size&&[...proof.keys()].every(k=>['共享输入','共用接口','共用实现'].includes(k)))continue;
    if(seen.has(a.id))continue;
    seen.add(a.id);queue.push(a);affected.push(a);
  }
  return {changed,affected};
+}
+
+// Technical hierarchy is derived exclusively from indexed files and relationships.
+// The business model only annotates the ownership mapping.
+export function technicalGraph(arch,groups){
+ const owners=new Map();
+ for(const g of groups)for(const path of g.files.keys()){
+   if(!owners.has(path))owners.set(path,[]);
+   owners.get(path).push(g);
+ }
+ const result=arch.files.map(f=>{
+   const business=owners.get(f.path)||[];
+   return {id:'tech:'+f.path,name:f.path,area:f.path.includes('/')?f.path.split('/')[0]:'根目录',desc:business.filter(g=>!g.unclassified).map(g=>g.name).join(' / ')||'职责待确认',files:new Map([[f.path,f]]),business,incoming:[],outgoing:[],symbols:f.symbols?.length||0,tests:0,fail:0,evidence:(f.parser||f.language||'源码文件')};
+ });
+ const lookup=new Map(result.map(g=>[g.name,g])),pairs=new Map();
+ function relate(a,b,kind,line,handlerLine,description){
+   const src=lookup.get(a),dst=lookup.get(b);
+   if(!src||!dst||src===dst)return;
+   const key=JSON.stringify([a,b]);
+   if(!pairs.has(key))pairs.set(key,{a:src,b:dst,proof:new Map(),locations:new Map()});
+   const edge=pairs.get(key);
+   const label=description||a+' → '+b;
+   if(!edge.proof.has(kind))edge.proof.set(kind,new Set());
+   edge.proof.get(kind).add(label);
+   edge.locations.set(label,{source:a,target:b,line,handlerLine});
+ }
+ for(const [a,b,x,y,line,definition] of arch.logicEdges||arch.callEvidence||[])relate(a,b,'静态调用',line,definition,x+' → '+y+' · '+a+' L'+line);
+ for(const e of arch.fileEdges||[])relate(e.source,e.target,'导入依赖',null,null);
+ for(const e of arch.httpEdges||[])relate(e.source,e.target,'HTTP 匹配',e.line,e.handlerLine,e.request+' · '+e.source+' → '+e.target);
+ for(const edge of pairs.values()){edge.a.outgoing.push(edge);edge.b.incoming.push(edge);}
+ return result;
 }
